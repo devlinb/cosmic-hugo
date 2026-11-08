@@ -17,3 +17,6 @@ debian/*
 .flatpak-builder
 flatpak-cargo-generator.py
 repo
+
+# Session-local Git metadata when .git is mounted read-only
+/.git-local/
