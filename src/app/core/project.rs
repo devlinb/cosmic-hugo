@@ -24,6 +24,10 @@ impl AppModel {
     /// and the currently open file gets highlighted. Every operation that changes the tree
     /// updates the state and calls this, so the navbar can never drift from what's on disk.
     pub fn rebuild_nav(&mut self) {
+        if self.hugo_root.is_some() {
+            self.nav_model.clear();
+            return;
+        }
         let vault_path = canonical(&self.config.vault_path());
 
         self.nav_model.clear();

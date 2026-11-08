@@ -2,7 +2,9 @@
 
 use crate::app::app_menu::MenuAction;
 use crate::app::context_page::ContextPage;
+use crate::app::core::commands::CommandResult;
 use crate::app::core::editor::EditorState;
+use crate::app::core::hugo::{Post, PostFilter};
 use crate::app::core::preview::MarkdownPreview;
 use crate::app::core::project::{ProjectNode, canonical};
 use crate::app::core::utils::clipboard::{ClipboardContent, PasteMode};
@@ -86,6 +88,28 @@ pub struct AppModel {
     gotenberg_client: gotenberg_pdf::Client,
     /// Application State
     state: State,
+    document_generation: u64,
+    load_generation: u64,
+    save_in_flight: bool,
+    saving_content: Option<String>,
+    force_save: bool,
+    pending_open: Option<(u64, String, PathBuf)>,
+    pending_after_save: Option<DiscardChangesAction>,
+    hugo_root: Option<PathBuf>,
+    hugo_generation: u64,
+    hugo_operation: u64,
+    hugo_busy: bool,
+    hugo_posts: Vec<Post>,
+    hugo_query: String,
+    hugo_filter: PostFilter,
+    hugo_output: String,
+    hugo_slug: String,
+    hugo_pending_create: Option<PathBuf>,
+    recovery_ready: bool,
+    recovery_busy: bool,
+    recovery_pending: Option<core::recovery::RecoveryRecord>,
+    recovery_last: Option<core::recovery::RecoveryRecord>,
+    exit_requested: bool,
 }
 
 /// Represents the Application State
@@ -123,6 +147,10 @@ pub enum PreviewState {
 pub enum DiscardChangesAction {
     CloseApp,
     OpenFile(PathBuf),
+    NewFile,
+    OpenProject(PathBuf),
+    BuildSite,
+    CreatePost(String),
 }
 
 /// Messages emitted by the application and its widgets.
@@ -166,9 +194,12 @@ pub enum Message {
     /// Save the current file
     SaveFile,
     /// Callback after opening a new file
-    OpenFile(Result<(PathBuf, Arc<String>), anywho::Error>),
+    OpenFile(u64, Result<(PathBuf, Arc<String>), anywho::Error>),
     /// Callback after saving the current file
-    FileSaved(Option<Result<PathBuf, anywho::Error>>),
+    FileSaved(u64, String, Option<Result<PathBuf, anywho::Error>>),
+    SaveThen(DiscardChangesAction),
+    ForceSaveFile,
+    ExternalFileRead(u64, PathBuf, Result<String, String>),
     /// Callback after asking to close a file discarding changes
     DiscardChanges(DiscardChangesAction),
     /// Fired when the watcher detects an external change to the open file
@@ -231,6 +262,24 @@ pub enum Message {
     ExportPDF,
     /// Callback after using asks to close the app
     AppCloseRequested,
+    SelectProject,
+    ProjectSelected(Option<PathBuf>),
+    RefreshPosts,
+    PostsListed(CommandResult),
+    HugoQuery(String),
+    HugoFilter(PostFilter),
+    HugoSlug(String),
+    NewPost,
+    OpenPost(PathBuf),
+    BuildSite,
+    HugoFinished(CommandResult),
+    OpenTerminal,
+    TerminalFinished(Result<(), String>),
+    RecoveryLoaded(Result<Option<core::recovery::RecoveryRecord>, String>),
+    RecoveryTick,
+    RecoveryWritten(Option<core::recovery::RecoveryRecord>, Result<(), String>),
+    RestoreRecovery,
+    DiscardRecovery,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -263,7 +312,7 @@ impl cosmic::Application for AppModel {
     type Message = Message;
 
     /// Unique identifier in RDNN (reverse domain name notation) format.
-    const APP_ID: &'static str = "dev.mariinkys.Cedilla";
+    const APP_ID: &'static str = "io.github.devlinb.CosmicHugo";
 
     fn core(&self) -> &cosmic::Core {
         &self.core
@@ -277,7 +326,7 @@ impl cosmic::Application for AppModel {
     fn init(core: cosmic::Core, flags: Self::Flags) -> (Self, Task<cosmic::Action<Self::Message>>) {
         // Create the about widget
         let about = About::default()
-            .name("Cedilla")
+            .name("COSMIC Hugo")
             .icon(widget::icon::from_name(Self::APP_ID))
             .version(env!("CARGO_PKG_VERSION"))
             .links([
@@ -333,6 +382,28 @@ impl cosmic::Application for AppModel {
             preview_generation: 0,
             gotenberg_client: gotenberg_pdf::Client::new(&gotenberg_url),
             state: State::Loading,
+            document_generation: 0,
+            load_generation: 0,
+            save_in_flight: false,
+            saving_content: None,
+            force_save: false,
+            pending_open: None,
+            pending_after_save: None,
+            hugo_root: None,
+            hugo_generation: 0,
+            hugo_operation: 0,
+            hugo_busy: false,
+            hugo_posts: Vec::new(),
+            hugo_query: String::new(),
+            hugo_filter: PostFilter::All,
+            hugo_output: String::new(),
+            hugo_slug: String::new(),
+            hugo_pending_create: None,
+            recovery_ready: false,
+            recovery_busy: false,
+            recovery_pending: None,
+            recovery_last: None,
+            exit_requested: false,
         };
 
         // restore last navbar app state
@@ -371,16 +442,38 @@ impl cosmic::Application for AppModel {
             Task::done(cosmic::action::app(Message::Startup(flags.open_with_file))),
         ];
 
-        (app, Task::batch(tasks))
+        let startup = Task::batch(tasks).chain(Task::perform(
+            core::recovery::load(core::recovery::recovery_directory()),
+            |result| cosmic::action::app(Message::RecoveryLoaded(result)),
+        ));
+        (app, startup)
     }
 
     /// Elements to pack at the start of the header bar.
     fn header_start(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![app_menu::menu_bar(&self.key_binds)]
+        vec![
+            app_menu::menu_bar(&self.key_binds),
+            button::standard("Open Hugo project")
+                .on_press(Message::SelectProject)
+                .into(),
+        ]
     }
 
     /// Elements to pack at the end of the header bar.
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
+        if self.hugo_root.is_some() {
+            return vec![
+                button::standard("Build")
+                    .on_press_maybe((!self.hugo_busy).then_some(Message::BuildSite))
+                    .into(),
+                button::standard("Terminal / Git")
+                    .on_press(Message::OpenTerminal)
+                    .into(),
+                button::standard("Browser")
+                    .on_press(Message::LaunchUrl("http://localhost:1313".into()))
+                    .into(),
+            ];
+        }
         let State::Ready { preview_state, .. } = &self.state else {
             return vec![];
         };
@@ -410,6 +503,9 @@ impl cosmic::Application for AppModel {
     }
 
     fn nav_bar(&self) -> Option<Element<'_, cosmic::action::Action<Message>>> {
+        if self.hugo_root.is_some() {
+            return Some(self.hugo_navigation().map(cosmic::action::app));
+        }
         if !self.core().nav_bar_active() {
             return None;
         }
@@ -458,6 +554,9 @@ impl cosmic::Application for AppModel {
     }
 
     fn nav_context_menu(&self) -> Option<Vec<widget::menu::Tree<cosmic::Action<Message>>>> {
+        if self.hugo_root.is_some() {
+            return None;
+        }
         // All of the weird code with the ButtonDisabled stuff is because there seems to be many issues
         // with menu_inner crashing the app if there are more items in some context menus so all menus
         // must have the same number of items
@@ -578,9 +677,7 @@ impl cosmic::Application for AppModel {
                         ),
                     )))
                 } else {
-                    Task::perform(utils::files::load_file(path), |res| {
-                        cosmic::action::app(Message::OpenFile(res))
-                    })
+                    self.open_file_task(path)
                 }
             }
         }
@@ -690,6 +787,8 @@ impl cosmic::Application for AppModel {
             }),
             // Watch for external file changes
             file_watch_subscription(watched_path),
+            cosmic::iced::time::every(std::time::Duration::from_secs(2))
+                .map(|_| Message::RecoveryTick),
         ];
 
         Subscription::batch(subscriptions)
@@ -704,7 +803,16 @@ impl cosmic::Application for AppModel {
     /// Tasks may be returned for asynchronous execution of code in the background
     /// on the application's async runtime.
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
-        match message {
+        // Once exit has been approved, don't accept new edits while recovery cleanup finishes.
+        if self.exit_requested
+            && !matches!(
+                &message,
+                Message::RecoveryTick | Message::RecoveryLoaded(_) | Message::RecoveryWritten(_, _)
+            )
+        {
+            return Task::none();
+        }
+        let task = match message {
             // UI
             Message::CloseToast(id) => self.handle_close_toast(id),
             Message::AddToast(toast) => self.handle_add_toast(toast),
@@ -725,20 +833,87 @@ impl cosmic::Application for AppModel {
 
             // File
             Message::Startup(open_with_file) => self.handle_startup(open_with_file),
-            Message::NewFile => self.handle_new_file(),
-            Message::NewVaultFile(name) => self.handle_new_vault_file(name),
-            Message::NewVaultFolder(name) => self.handle_new_vault_folder(name),
+            Message::NewFile => {
+                if self.hugo_root.is_some() {
+                    self.request_hugo_action(DiscardChangesAction::CreatePost(
+                        self.hugo_slug.clone(),
+                    ))
+                } else {
+                    self.handle_new_file()
+                }
+            }
+            Message::NewVaultFile(name) => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_new_vault_file(name)
+                }
+            }
+            Message::NewVaultFolder(name) => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_new_vault_folder(name)
+                }
+            }
             Message::SaveFile => self.handle_save_file(),
-            Message::OpenFile(result) => self.handle_open_file(result),
-            Message::FileSaved(result) => self.handle_file_saved(result),
+            Message::OpenFile(generation, result) => {
+                if generation == self.load_generation {
+                    self.handle_open_file(result)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::FileSaved(generation, content, result) => {
+                self.handle_file_saved(generation, content, result)
+            }
+            Message::ForceSaveFile => {
+                if self.save_in_flight {
+                    self.handle_add_toast(CedillaToast::new("Wait for the current save to finish."))
+                } else {
+                    self.force_save = true;
+                    self.handle_save_file()
+                }
+            }
+            Message::ExternalFileRead(generation, path, result) => {
+                self.external_file_read(generation, path, result)
+            }
+            Message::SaveThen(action) => {
+                self.pending_after_save = Some(action);
+                self.handle_save_file()
+            }
             Message::DiscardChanges(action) => self.handle_discard_changes(action),
             Message::ExternalFileChanged(path) => self.handle_external_file_changed(path),
 
             // Vault / Node
-            Message::DeleteNode(path) => self.handle_delete_node(path),
-            Message::RenameNode(path, name) => self.handle_rename_node(path, name),
-            Message::MoveNode(path, target) => self.handle_move_node(path, target),
-            Message::MoveVault => self.handle_move_vault(),
+            Message::DeleteNode(path) => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_delete_node(path)
+                }
+            }
+            Message::RenameNode(path, name) => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_rename_node(path, name)
+                }
+            }
+            Message::MoveNode(path, target) => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_move_node(path, target)
+                }
+            }
+            Message::MoveVault => {
+                if self.hugo_root.is_some() {
+                    Task::none()
+                } else {
+                    self.handle_move_vault()
+                }
+            }
             Message::VaultMoved(result) => self.handle_vault_moved(result),
 
             // Editor
@@ -770,7 +945,53 @@ impl cosmic::Application for AppModel {
             Message::OpenInFileExplorer(path) => self.handle_open_in_file_explorer(&path),
             Message::ExportPDF => self.handle_export_pdf(),
             Message::AppCloseRequested => self.handle_app_close_requested(),
+            Message::SelectProject => self.select_hugo_project(),
+            Message::ProjectSelected(path) => self.project_selected(path),
+            Message::RefreshPosts => self.refresh_hugo_posts(),
+            Message::PostsListed(result) => self.posts_listed(result),
+            Message::HugoQuery(query) => {
+                self.hugo_query = query;
+                Task::none()
+            }
+            Message::HugoFilter(filter) => {
+                self.hugo_filter = filter;
+                Task::none()
+            }
+            Message::HugoSlug(slug) => {
+                self.hugo_slug = slug;
+                Task::none()
+            }
+            Message::OpenPost(path) => {
+                self.request_hugo_action(DiscardChangesAction::OpenFile(path))
+            }
+            Message::NewPost => {
+                self.request_hugo_action(DiscardChangesAction::CreatePost(self.hugo_slug.clone()))
+            }
+            Message::BuildSite => self.request_hugo_action(DiscardChangesAction::BuildSite),
+            Message::HugoFinished(result) => self.hugo_finished(result),
+            Message::OpenTerminal => self.open_project_terminal(),
+            Message::RecoveryTick => self.sync_recovery(),
+            Message::RecoveryLoaded(result) => self.recovery_loaded(result),
+            Message::RecoveryWritten(record, result) => self.recovery_written(record, result),
+            Message::RestoreRecovery => self.restore_recovery(),
+            Message::DiscardRecovery => {
+                self.recovery_pending = None;
+                self.dialog_pages
+                    .retain(|page| !matches!(page, DialogPage::RecoverUnsaved));
+                self.sync_recovery()
+            }
+            Message::TerminalFinished(result) => match result {
+                Ok(()) => Task::none(),
+                Err(error) => {
+                    self.hugo_output = error;
+                    Task::none()
+                }
+            },
+        };
+        if let State::Ready { editor, .. } = &mut self.state {
+            editor.is_dirty = editor.needs_confirmation();
         }
+        task
     }
 }
 
@@ -1348,8 +1569,10 @@ fn file_watch_subscription(path: Option<PathBuf>) -> Subscription<Message> {
                 let mut watcher =
                     match recommended_watcher(move |res: notify::Result<notify::Event>| {
                         if let Ok(event) = res {
-                            let is_relevant =
-                                matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_));
+                            let is_relevant = matches!(
+                                event.kind,
+                                EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)
+                            );
                             if is_relevant {
                                 for p in event.paths {
                                     let _ = tx.send(p);
@@ -1364,7 +1587,10 @@ fn file_watch_subscription(path: Option<PathBuf>) -> Subscription<Message> {
                         }
                     };
 
-                if let Err(e) = watcher.watch(&path_owned, RecursiveMode::NonRecursive) {
+                if let Err(e) = watcher.watch(
+                    path_owned.parent().unwrap_or_else(|| Path::new(".")),
+                    RecursiveMode::NonRecursive,
+                ) {
                     eprintln!("file_watcher: failed to watch {path_owned:?}: {e}");
                     return;
                 }
@@ -1468,3 +1694,6 @@ fn create_default_panes() -> pane_grid::State<PaneContent> {
     panes.split(pane_grid::Axis::Vertical, first_pane, PaneContent::Preview);
     panes
 }
+
+#[cfg(test)]
+mod tests;

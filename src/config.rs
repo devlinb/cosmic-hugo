@@ -18,6 +18,7 @@ pub const CONFIG_VERSION: u64 = 1;
 pub struct CedillaConfig {
     pub app_theme: AppTheme,
     pub vault_path: String,
+    pub hugo_project: Option<PathBuf>,
     pub show_helper_header_bar: ShowState,
     pub show_status_bar: ShowState,
     pub last_navbar_showstate: ShowState,
@@ -46,6 +47,7 @@ impl Default for CedillaConfig {
         Self {
             app_theme: AppTheme::default(),
             vault_path: vault_path.to_string_lossy().to_string(),
+            hugo_project: None,
             show_helper_header_bar: ShowState::default(),
             show_status_bar: ShowState::default(),
             last_navbar_showstate: ShowState::default(),

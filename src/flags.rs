@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
-use std::path::PathBuf;
+use std::{ffi::OsStr, path::PathBuf};
 
 use crate::config::CedillaConfig;
 use cosmic::cosmic_config;
@@ -28,21 +28,8 @@ pub fn flags() -> Flags {
 }
 
 fn check_open_with_file() -> Option<PathBuf> {
-    let args: Vec<String> = std::env::args().collect();
-
-    if args.len() > 1 {
-        let decoded = percent_encoding::percent_decode_str(&args[1])
-            .decode_utf8_lossy()
-            .into_owned();
-
-        if is_markdown_file(&decoded) {
-            Some(PathBuf::from(decoded))
-        } else {
-            None
-        }
-    } else {
-        None
-    }
+    let argument = std::env::args_os().nth(1)?;
+    parse_open_with_file(&argument)
 }
 
 fn load_system_fonts() -> Vec<String> {
@@ -53,9 +40,20 @@ fn load_system_fonts() -> Vec<String> {
     names
 }
 
-fn is_markdown_file(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
+fn parse_open_with_file(argument: &OsStr) -> Option<PathBuf> {
+    let path = match argument
+        .to_str()
+        .filter(|value| value.starts_with("file://"))
+    {
+        Some(uri) => url::Url::parse(uri).ok()?.to_file_path().ok()?,
+        None => PathBuf::from(argument),
+    };
+
+    is_markdown_file(&path).then_some(path)
+}
+
+fn is_markdown_file(path: &std::path::Path) -> bool {
+    path.extension()
         .and_then(|s| s.to_str())
         .map(|ext| {
             ["md", "markdown"]
@@ -63,4 +61,39 @@ fn is_markdown_file(path: &str) -> bool {
                 .any(|e| ext.eq_ignore_ascii_case(e))
         })
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_open_with_file;
+    use std::{ffi::OsStr, path::PathBuf};
+
+    #[test]
+    fn command_line_path_keeps_percent_escape_text_literal() {
+        let argument = OsStr::new("/tmp/100%20-story.md");
+
+        assert_eq!(
+            parse_open_with_file(argument),
+            Some(PathBuf::from("/tmp/100%20-story.md"))
+        );
+    }
+
+    #[test]
+    fn file_uri_is_converted_using_url_path_rules() {
+        let argument = OsStr::new("file:///tmp/100%20-story-%E2%98%83.md");
+
+        assert_eq!(
+            parse_open_with_file(argument),
+            Some(PathBuf::from("/tmp/100 -story-☃.md"))
+        );
+    }
+
+    #[test]
+    fn only_markdown_files_are_accepted() {
+        assert_eq!(parse_open_with_file(OsStr::new("/tmp/image.png")), None);
+        assert_eq!(
+            parse_open_with_file(OsStr::new("/tmp/post.MARKDOWN")),
+            Some("/tmp/post.MARKDOWN".into())
+        );
+    }
 }

@@ -4,6 +4,7 @@ use cosmic::widget::{image, svg};
 use frostmark::MarkState;
 
 pub struct MarkdownPreview {
+    pub enabled: bool,
     /// Markdown Preview state
     pub markstate: MarkState,
     /// Images in the Markdown preview
@@ -16,7 +17,9 @@ pub struct MarkdownPreview {
 
 impl MarkdownPreview {
     pub fn update_content(&mut self, text: &str) {
-        self.markstate = MarkState::with_html_and_markdown(text);
+        if self.enabled {
+            self.markstate = MarkState::with_html_and_markdown(text);
+        }
     }
 
     pub fn insert_image(&mut self, url: String, bytes: Vec<u8>) {

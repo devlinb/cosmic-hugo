@@ -14,6 +14,8 @@ pub struct EditorState {
     pub content: text_editor::Content,
     /// Track if any changes have been made to the current file
     pub is_dirty: bool,
+    /// Exact source at the last successful load or save.
+    pub saved_content: String,
     /// Allows us to undo and redo
     pub history: HistoryState,
     /// Holds state about the scrollbars/scrolling of the editor
@@ -145,8 +147,7 @@ impl EditorState {
 
     /// Returns true if it's a vault path with any modification or if it's a new file with any content
     pub fn needs_confirmation(&self) -> bool {
-        (self.path.is_some() && self.history.history_index != 0)
-            || (self.path.is_none() && !self.content.text().trim().is_empty())
+        self.content.text() != self.saved_content
     }
 
     pub fn handle_list_continuation(&mut self) {
@@ -216,5 +217,88 @@ impl EditorState {
             },
             selection: None,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EditorScrollState, EditorSearchState, EditorState};
+    use crate::app::core::{history::HistoryState, preview::MarkdownPreview};
+    use std::collections::{HashMap, HashSet};
+    use widgets::text_editor;
+
+    const SOURCE_LF: &str = "+++\ntitle = \"A story about café ☕\" # keep this comment\ndate = 2026-11-07T09:30:00-08:00\ndraft = true\nunknown_field = { keep = [\"one\", \"two\"] }\n+++\n\nUnicode stays: naïve 東京 🪐.\n\n{{< note arg=\"a b\" >}}\n\n<div data-custom=\"yes\">raw HTML</div>\n\nA reference[^parents].\n\n[^parents]: First paragraph.\n\n    Second paragraph remains part of the footnote.";
+
+    fn editor_with_saved_source(source: &str) -> EditorState {
+        EditorState {
+            path: Some("synthetic-post.md".into()),
+            content: text_editor::Content::with_text(source),
+            is_dirty: false,
+            saved_content: source.to_owned(),
+            history: HistoryState::new_with_content(source.to_owned()),
+            scroll: EditorScrollState::default(),
+            search: EditorSearchState::default(),
+            ignore_next_external_change: false,
+        }
+    }
+
+    fn preview() -> MarkdownPreview {
+        MarkdownPreview {
+            enabled: false,
+            markstate: frostmark::MarkState::with_html_and_markdown(""),
+            images: HashMap::new(),
+            svgs: HashMap::new(),
+            images_in_progress: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn widget_round_trips_source_and_line_endings_exactly() {
+        let crlf = SOURCE_LF.replace('\n', "\r\n");
+        let lf_with_final_newline = format!("{SOURCE_LF}\n");
+        let crlf_with_final_newline = format!("{crlf}\r\n");
+        let fixtures = [
+            SOURCE_LF,
+            lf_with_final_newline.as_str(),
+            crlf.as_str(),
+            crlf_with_final_newline.as_str(),
+            "",
+            "\n",
+        ];
+
+        for source in fixtures {
+            let content: text_editor::Content = text_editor::Content::with_text(source);
+            assert_eq!(
+                content.text().as_bytes(),
+                source.as_bytes(),
+                "source: {source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn needs_confirmation_tracks_exact_saved_source() {
+        let mut editor = editor_with_saved_source(SOURCE_LF);
+        assert!(!editor.needs_confirmation());
+
+        editor.content.replace_text("edited source");
+        assert!(editor.needs_confirmation());
+
+        editor.content.replace_text(SOURCE_LF);
+        assert!(!editor.needs_confirmation());
+    }
+
+    #[test]
+    fn undo_returns_to_saved_source_baseline() {
+        let mut editor = editor_with_saved_source(SOURCE_LF);
+        editor.content.replace_text("edited source");
+        let changed = editor.content.text();
+        editor.push_history_text((0, 0), changed);
+        assert!(editor.needs_confirmation());
+
+        editor.undo(&mut preview());
+
+        assert_eq!(editor.content.text().as_bytes(), SOURCE_LF.as_bytes());
+        assert!(!editor.needs_confirmation());
     }
 }

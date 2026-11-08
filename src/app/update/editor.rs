@@ -59,7 +59,9 @@ impl AppModel {
         let text = editor.content.text();
 
         // short notes re-render right away, long ones wait until typing pauses
-        let preview_task = if text.len() <= PREVIEW_DEBOUNCE_MIN_LEN {
+        let preview_task = if !preview.enabled {
+            Task::none()
+        } else if text.len() <= PREVIEW_DEBOUNCE_MIN_LEN {
             preview.update_content(&text);
             utils::images::download_images(
                 &mut preview.markstate,
@@ -87,7 +89,7 @@ impl AppModel {
 
     /// Debounced preview re-render. Only the latest scheduled refresh does any work.
     pub fn handle_refresh_preview(&mut self, generation: u64) -> Task<cosmic::Action<Message>> {
-        if generation != self.preview_generation {
+        if self.hugo_root.is_some() || generation != self.preview_generation {
             // more typing happened since this one was scheduled
             return Task::none();
         }

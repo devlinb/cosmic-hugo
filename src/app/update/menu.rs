@@ -9,6 +9,17 @@ use cosmic::prelude::*;
 
 impl AppModel {
     pub fn handle_menu_action(&mut self, action: MenuAction) -> Task<cosmic::Action<Message>> {
+        if self.hugo_root.is_some() {
+            match action {
+                MenuAction::TogglePreview | MenuAction::NewVaultFolder => return Task::none(),
+                MenuAction::NewFile | MenuAction::NewVaultFile => {
+                    return self.request_hugo_action(crate::app::DiscardChangesAction::CreatePost(
+                        self.hugo_slug.clone(),
+                    ));
+                }
+                _ => {}
+            }
+        }
         let State::Ready { preview_state, .. } = &mut self.state else {
             return Task::none();
         };
@@ -16,18 +27,22 @@ impl AppModel {
         match action {
             MenuAction::About => self.handle_toggle_context_page(ContextPage::About),
             MenuAction::Settings => self.handle_toggle_context_page(ContextPage::Settings),
-            MenuAction::OpenFile => Task::perform(
-                async move {
-                    match utils::files::open_markdown_file_picker().await {
-                        Some(path) => Some(utils::files::load_file(path.into()).await),
-                        None => None,
-                    }
-                },
-                |res| match res {
-                    Some(result) => cosmic::action::app(Message::OpenFile(result)),
-                    None => cosmic::action::none(),
-                },
-            ),
+            MenuAction::OpenFile => {
+                self.load_generation = self.load_generation.wrapping_add(1);
+                let generation = self.load_generation;
+                Task::perform(
+                    async move {
+                        match utils::files::open_markdown_file_picker().await {
+                            Some(path) => Some(utils::files::load_file(path.into()).await),
+                            None => None,
+                        }
+                    },
+                    move |res| match res {
+                        Some(result) => cosmic::action::app(Message::OpenFile(generation, result)),
+                        None => cosmic::action::none(),
+                    },
+                )
+            }
             MenuAction::NewFile => self.handle_new_file(),
             MenuAction::NewVaultFile => {
                 self.handle_dialog_action(dialogs::DialogAction::OpenNewVaultFileDialog)
@@ -47,7 +62,9 @@ impl AppModel {
             MenuAction::Redo => self.handle_redo(),
             MenuAction::PasteImage => self.handle_paste_image(),
             MenuAction::Search => self.handle_search(utils::search::SearchAction::ToggleSearch),
-            MenuAction::CloseCurrentDialog => self.handle_dialog_action(dialogs::DialogAction::DialogCancel),
+            MenuAction::CloseCurrentDialog => {
+                self.handle_dialog_action(dialogs::DialogAction::DialogCancel)
+            }
         }
     }
 }

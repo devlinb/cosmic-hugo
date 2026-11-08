@@ -9,3 +9,6 @@ mod others;
 mod preview;
 mod ui;
 mod vault;
+
+mod hugo;
+mod recovery;

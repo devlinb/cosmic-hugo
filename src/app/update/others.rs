@@ -5,7 +5,6 @@ use crate::app::{AppModel, DiscardChangesAction, Message, PreviewState, State, d
 use crate::config::ShowState;
 use cosmic::prelude::*;
 use std::path::Path;
-use std::process;
 
 impl AppModel {
     /// Opens the given path in the default file explorer (or default app if target is not a directory)
@@ -20,10 +19,7 @@ impl AppModel {
     }
 
     pub fn handle_export_pdf(&mut self) -> Task<cosmic::Action<Message>> {
-        let State::Ready {
-            editor, ..
-        } = &mut self.state
-        else {
+        let State::Ready { editor, .. } = &mut self.state else {
             return Task::none();
         };
 
@@ -36,10 +32,9 @@ impl AppModel {
             Task::perform(
                 async move {
                     match utils::files::open_pdf_file_saver().await {
-                        Some(path) => Some(
-                            utils::pdf::export_pdf(client, file_path, content, path)
-                                .await,
-                        ),
+                        Some(path) => {
+                            Some(utils::pdf::export_pdf(client, file_path, content, path).await)
+                        }
                         // Error selecting where to save the file
                         None => None,
                     }
@@ -60,6 +55,11 @@ impl AppModel {
     }
 
     pub fn handle_app_close_requested(&mut self) -> Task<cosmic::Action<Message>> {
+        if self.save_in_flight || self.hugo_busy {
+            return self.handle_add_toast(CedillaToast::new(
+                "Wait for the current operation to finish before closing.",
+            ));
+        }
         let State::Ready {
             editor,
             preview_state,
@@ -106,10 +106,12 @@ impl AppModel {
                     DiscardChangesAction::CloseApp,
                 ))
             } else {
-                process::exit(0);
+                self.exit_requested = true;
+                self.sync_recovery()
             }
         } else {
-            process::exit(0);
+            self.exit_requested = true;
+            self.sync_recovery()
         }
     }
 }

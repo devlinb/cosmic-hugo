@@ -12,6 +12,7 @@ use crate::{
 /// Represents a [`DialogPage`] of the application
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DialogPage {
+    RecoverUnsaved,
     /// Dialog for creating a new file on the vault
     NewVaultFile(String),
     /// Dialog for creating a new folder on the vault
@@ -34,6 +35,11 @@ impl DialogPage {
         let spacing = theme::active().cosmic().spacing;
 
         let dialog = match &self {
+            DialogPage::RecoverUnsaved => widget::dialog()
+                .title("Recover unsaved writing?")
+                .primary_action(widget::button::suggested("Restore to editor").on_press(Message::RestoreRecovery))
+                .secondary_action(widget::button::destructive("Discard recovery").on_press(Message::DiscardRecovery))
+                .control(widget::text("An unsaved document was found. Restoring opens it in the editor; it does not overwrite the file on disk.")),
             DialogPage::NewVaultFile(file_name) => widget::dialog()
                 .title(fl!("new-vault-file"))
                 .primary_action(
@@ -263,7 +269,7 @@ impl DialogAction {
         match self {
             DialogAction::KeepMyFile => {
                 dialog_pages.pop_front();
-                Task::done(cosmic::action::app(Message::SaveFile))
+                Task::done(cosmic::action::app(Message::ForceSaveFile))
             }
             DialogAction::OpenNewVaultFileDialog => {
                 dialog_pages.push_back(DialogPage::NewVaultFile(String::new()));
@@ -276,6 +282,9 @@ impl DialogAction {
             DialogAction::DialogComplete => {
                 if let Some(dialog_page) = dialog_pages.pop_front() {
                     match dialog_page {
+                        DialogPage::RecoverUnsaved => {
+                            return Task::done(cosmic::action::app(Message::RestoreRecovery));
+                        }
                         DialogPage::NewVaultFile(file_name) => {
                             if !file_name.is_empty() {
                                 return Task::done(cosmic::action::app(Message::NewVaultFile(
@@ -307,14 +316,9 @@ impl DialogAction {
                             )));
                         }
                         DialogPage::MoveNode(_, None) => {}
-                        DialogPage::ConfirmCloseFile(action) => match action {
-                            DiscardChangesAction::CloseApp => {
-                                return Task::done(cosmic::action::app(Message::SaveFile));
-                            }
-                            DiscardChangesAction::OpenFile(_file_path) => {
-                                return Task::done(cosmic::action::app(Message::SaveFile));
-                            }
-                        },
+                        DialogPage::ConfirmCloseFile(action) => {
+                            return Task::done(cosmic::action::app(Message::SaveThen(action)));
+                        }
 
                         DialogPage::ExternalFileModified(path) => {
                             return Task::done(cosmic::action::app(Message::DiscardChanges(
