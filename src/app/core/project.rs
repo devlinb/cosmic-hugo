@@ -46,7 +46,7 @@ impl AppModel {
             .insert()
             .indent(0)
             .icon(root.icon(18))
-            .text("Cedilla Vault")
+            .text("Files")
             .data(root);
 
         if root_open {

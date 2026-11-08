@@ -1669,3 +1669,46 @@ pub(crate) fn convert_macos_shortcut(
 
     Some(keyboard::Key::Named(key))
 }
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn clicking_another_input_releases_editor_focus() {
+        let content: Content = Content::with_text("Article stays unchanged");
+        let editor: TextEditor<'_, highlighter::PlainText, ()> = TextEditor::new(&content);
+        let mut tree_state = Widget::state(&editor);
+        let state = tree_state.downcast_mut::<State<highlighter::PlainText>>();
+        state.focus = Some(Focus::now());
+        let bounds = Rectangle::new(Point::new(320.0, 0.0), Size::new(600.0, 400.0));
+        let sidebar_cursor = mouse::Cursor::Available(Point::new(100.0, 100.0));
+        let click = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let update = Update::<()>::from_event(
+            &click,
+            state,
+            bounds,
+            Padding::ZERO,
+            sidebar_cursor,
+            None,
+            editor.retain_focus_on_external_click,
+        );
+        assert!(matches!(update, Some(Update::Binding(Binding::Unfocus))));
+        // This is the state transition applied by the widget's Unfocus binding.
+        state.focus = None;
+        let typing = Event::InputMethod(input_method::Event::Commit("new-post-slug".into()));
+        assert!(
+            Update::<()>::from_event(
+                &typing,
+                state,
+                bounds,
+                Padding::ZERO,
+                sidebar_cursor,
+                None,
+                editor.retain_focus_on_external_click,
+            )
+            .is_none()
+        );
+        assert_eq!(content.text(), "Article stays unchanged");
+    }
+}

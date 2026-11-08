@@ -8,6 +8,8 @@ use std::collections::HashMap;
 /// Represents a Action that executes after clicking on the application Menu
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuAction {
+    /// Select an existing Hugo project folder.
+    OpenProject,
     /// Open the About [`ContextPage`] of the application
     About,
     /// Open the Settings [`ContextPage`] of the application
@@ -41,6 +43,7 @@ impl menu::action::MenuAction for MenuAction {
 
     fn message(&self) -> Self::Message {
         match self {
+            MenuAction::OpenProject => Message::SelectProject,
             MenuAction::About => Message::MenuAction(MenuAction::About),
             MenuAction::Settings => Message::MenuAction(MenuAction::Settings),
             MenuAction::OpenFile => Message::MenuAction(MenuAction::OpenFile),
@@ -58,21 +61,29 @@ impl menu::action::MenuAction for MenuAction {
     }
 }
 
-pub fn menu_bar<'a>(key_binds: &HashMap<KeyBind, MenuAction>) -> Element<'a, Message> {
+pub fn menu_bar<'a>(
+    key_binds: &HashMap<KeyBind, MenuAction>,
+    project_open: bool,
+) -> Element<'a, Message> {
+    let file_items = vec![
+        menu::Item::Button("Open Hugo project…".into(), None, MenuAction::OpenProject),
+        menu::Item::Divider,
+        menu::Item::Button(
+            if project_open {
+                "New post…".into()
+            } else {
+                fl!("new-file")
+            },
+            None,
+            MenuAction::NewFile,
+        ),
+        menu::Item::Button(fl!("open-file"), None, MenuAction::OpenFile),
+        menu::Item::Button(fl!("save-file"), None, MenuAction::SaveFile),
+    ];
     menu::bar(vec![
         menu::Tree::with_children(
             menu::root(fl!("file")).apply(Element::from),
-            menu::items(
-                key_binds,
-                vec![
-                    menu::Item::Button(fl!("new-vault-file"), None, MenuAction::NewVaultFile),
-                    menu::Item::Button(fl!("new-folder"), None, MenuAction::NewVaultFolder),
-                    menu::Item::Button(fl!("open-file"), None, MenuAction::OpenFile),
-                    menu::Item::Button(fl!("save-file"), None, MenuAction::SaveFile),
-                    menu::Item::Divider,
-                    menu::Item::Button(fl!("new-file"), None, MenuAction::NewFile),
-                ],
-            ),
+            menu::items(key_binds, file_items),
         ),
         menu::Tree::with_children(
             menu::root(fl!("edit")).apply(Element::from),

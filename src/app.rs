@@ -451,12 +451,10 @@ impl cosmic::Application for AppModel {
 
     /// Elements to pack at the start of the header bar.
     fn header_start(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![
-            app_menu::menu_bar(&self.key_binds),
-            button::standard("Open Hugo project")
-                .on_press(Message::SelectProject)
-                .into(),
-        ]
+        vec![app_menu::menu_bar(
+            &self.key_binds,
+            self.hugo_root.is_some(),
+        )]
     }
 
     /// Elements to pack at the end of the header bar.
@@ -503,49 +501,26 @@ impl cosmic::Application for AppModel {
     }
 
     fn nav_bar(&self) -> Option<Element<'_, cosmic::action::Action<Message>>> {
-        if self.hugo_root.is_some() {
-            return Some(self.hugo_navigation().map(cosmic::action::app));
-        }
         if !self.core().nav_bar_active() {
             return None;
         }
 
-        let nav_model = self.nav_model()?;
-
-        // if no valid items exist, render nothing
-        nav_model.iter().next()?;
-
-        let cosmic::cosmic_theme::Spacing {
-            space_none,
-            space_s,
-            space_xxxs,
-            ..
-        } = self.core().system_theme().cosmic().spacing;
-
-        let mut nav = segmented_button::vertical(nav_model)
-            .button_height(space_xxxs + 20 /* line height */ + space_xxxs)
-            .button_padding([space_s, space_xxxs, space_s, space_xxxs])
-            .button_spacing(space_xxxs)
-            .on_activate(|entity| cosmic::action::cosmic(cosmic::app::Action::NavBar(entity)))
-            .on_context(|entity| cosmic::Action::App(Message::NavBarContext(entity)))
-            .context_menu(self.nav_context_menu())
-            .spacing(space_none)
-            .style(theme::SegmentedButton::FileNav)
-            .apply(widget::container)
-            .padding(space_s)
-            .width(Length::Shrink);
-
-        if !self.core().is_condensed() {
-            nav = nav.max_width(280);
-            nav = nav.width(Length::Fixed(280.)); // remove if it ever get's fixed (needed right now in iced-rebase branch)
+        if self.hugo_root.is_some() {
+            return Some(self.hugo_navigation().map(cosmic::action::app));
         }
-
         Some(
-            nav.apply(widget::scrollable)
-                .apply(widget::container)
-                .height(Length::Fill)
-                .class(theme::Container::custom(nav_bar::nav_bar_style))
-                .into(),
+            container(
+                column![
+                    text::title4("Posts"),
+                    text::body("Open a Hugo project from the File menu to browse its posts.")
+                        .width(Length::Fill),
+                ]
+                .spacing(12),
+            )
+            .padding(16)
+            .width(Length::Fixed(320.))
+            .height(Length::Fill)
+            .into(),
         )
     }
 
@@ -998,7 +973,7 @@ impl cosmic::Application for AppModel {
 impl AppModel {
     /// Updates the header and window titles.
     pub fn update_title(&mut self) -> Task<cosmic::Action<Message>> {
-        let window_title = String::from("Cedilla");
+        let window_title = String::from("COSMIC Hugo");
 
         if let Some(id) = self.core.main_window_id() {
             self.set_window_title(window_title, id)
@@ -1272,7 +1247,6 @@ fn cedilla_main_view<'a>(
                     .size(app_config.text_size)
                     .font(font)
                     .padding(0)
-                    .retain_focus_on_external_click(!editor.search.show_search_box)
                     .on_action(Message::Edit),
             )
             .id(editor_scrollable_id())
@@ -1391,7 +1365,7 @@ fn cedilla_main_view<'a>(
                     let relative = path
                         .trim_start_matches(&*app_config.vault_path)
                         .trim_start_matches('/');
-                    text(format!("Cedilla Vault/{relative}")).size(12)
+                    text(relative).size(12)
                 } else {
                     text(path).size(12)
                 }

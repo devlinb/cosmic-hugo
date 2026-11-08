@@ -52,3 +52,11 @@ The Hugo smoke script uses only disposable synthetic content and a spaced path i
 - Pedantic Clippy warnings remain. Avoid calling a successful lint command a warning-free audit.
 
 Use `cargo run --locked --bin cosmic-hugo` to try the native application. See [implementation plan](IMPLEMENTATION-PLAN.md) for original tasks and optional later projects.
+
+## UI corrections after first use
+
+- Replace the initial vault tree with a Posts empty state and use COSMIC Hugo as the window title; remove the Cedilla vault prefix from status text.
+- Move Open Hugo project into the File menu and remove legacy vault actions from that menu.
+- Use native COSMIC selectable list rows for articles, with wrapping titles, a separate metadata caption, and current-post selection styling.
+- Use normal editor focus behavior: clicking Search or New post slug releases editor focus. Add a widget regression test for outside-click focus release and subsequent input rejection.
+- Validation: `cargo test --workspace --locked --offline` passes 41 unit tests and 6 documentation tests (1 existing ignored); formatting and whitespace checks pass. Native build was rebuilt. Visual interaction still needs confirmation in the restarted app.

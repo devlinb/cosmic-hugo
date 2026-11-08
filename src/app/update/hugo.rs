@@ -243,22 +243,36 @@ impl AppModel {
 
     pub fn hugo_navigation(&self) -> Element<'_, Message> {
         let posts = hugo::filtered_posts(&self.hugo_posts, &self.hugo_query, self.hugo_filter);
-        let mut items = widget::column::with_children(Vec::new()).spacing(6);
+        let selected_path = match &self.state {
+            State::Ready { editor, .. } => editor.path.as_deref(),
+            _ => None,
+        };
+        let mut items = widget::list::list_column().list_item_padding([10, 12]);
+        let no_matches = posts.is_empty();
         for post in posts {
-            let label = format!(
-                "{}\n{}{}",
-                post.title,
-                post.date,
-                if post.draft { " · Draft" } else { "" }
-            );
-            items = items.push(
-                widget::button::standard(label).on_press(Message::OpenPost(post.path.clone())),
+            let selected = selected_path == Some(post.path.as_path());
+            let metadata = format!("{}{}", post.date, if post.draft { " · Draft" } else { "" });
+            let content = widget::column::with_children(vec![
+                widget::text::body(post.title)
+                    .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill)
+                    .into(),
+                widget::text::caption(metadata).width(Length::Fill).into(),
+            ])
+            .spacing(4)
+            .width(Length::Fill);
+            items = items.add(
+                widget::list::button(content)
+                    .selected(selected)
+                    .on_press(Message::OpenPost(post.path)),
             );
         }
-        if self.hugo_posts.is_empty() {
-            items = items.push(widget::text("No posts loaded."));
-        } else if items_is_empty(&self.hugo_posts, &self.hugo_query, self.hugo_filter) {
-            items = items.push(widget::text("No matching posts."));
+        if no_matches {
+            items = items.add(widget::text(if self.hugo_posts.is_empty() {
+                "No posts loaded."
+            } else {
+                "No matching posts."
+            }));
         }
         let root = self
             .hugo_root
@@ -266,7 +280,11 @@ impl AppModel {
             .map(|root| root.display().to_string())
             .unwrap_or_default();
         widget::column::with_children(vec![
-            widget::text(root).into(),
+            widget::text::title4("Posts").into(),
+            widget::text::caption(root)
+                .width(Length::Fill)
+                .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
+                .into(),
             widget::text_input("Search posts", &self.hugo_query)
                 .on_input(Message::HugoQuery)
                 .into(),
@@ -292,7 +310,10 @@ impl AppModel {
             widget::button::standard("New post")
                 .on_press_maybe((!self.hugo_busy).then_some(Message::NewPost))
                 .into(),
-            widget::scrollable(items).height(Length::Fill).into(),
+            widget::scrollable(items)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
             widget::scrollable(widget::text(&self.hugo_output))
                 .height(Length::Fixed(150.))
                 .into(),
@@ -303,10 +324,6 @@ impl AppModel {
         .height(Length::Fill)
         .into()
     }
-}
-
-fn items_is_empty(posts: &[hugo::Post], query: &str, filter: PostFilter) -> bool {
-    hugo::filtered_posts(posts, query, filter).is_empty()
 }
 
 fn command_output(result: &CommandResult) -> String {

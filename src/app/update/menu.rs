@@ -25,6 +25,7 @@ impl AppModel {
         };
 
         match action {
+            MenuAction::OpenProject => self.select_hugo_project(),
             MenuAction::About => self.handle_toggle_context_page(ContextPage::About),
             MenuAction::Settings => self.handle_toggle_context_page(ContextPage::Settings),
             MenuAction::OpenFile => {
