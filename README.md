@@ -6,9 +6,11 @@ editor. It is intended to open an existing Hugo project in place and edit its
 Markdown source files without importing the project into an application vault.
 
 Browse and edit posts in COSMIC Hugo, create posts and build with the installed
-Hugo CLI through app buttons, and use an external terminal for Git and
-`hugo server --buildDrafts`. Open the server in a regular browser for preview; this app
-does not provide an embedded preview. Markdown remains the editable source.
+Hugo CLI through app buttons, and use an external terminal for Git.
+Browser reuses a preview responding on port 1313, or starts `hugo server --buildDrafts`
+and waits for readiness before opening the page. App-owned servers stop on project
+switch or app exit; externally started servers are left running. Preview shows saved
+files in your regular browser. Markdown remains the editable source.
 
 This checkout is under active development. The native binary has passed a short launch smoke check, but full editing and
 theme behavior still need manual evaluation on COSMIC. See [progress](docs/PROGRESS.md)

@@ -86,7 +86,8 @@ impl AppModel {
         }
         // Opening a site changes only application state, never its filesystem layout.
         self.hugo_generation = self.hugo_generation.wrapping_add(1);
-        self.hugo_root = Some(root.clone());
+        let previous_root = self.hugo_root.replace(root.clone());
+        self.browser_request = None;
         self.hugo_posts.clear();
         self.hugo_query.clear();
         self.hugo_pending_create = None;
@@ -112,7 +113,16 @@ impl AppModel {
             *preview_state = PreviewState::Hidden;
             preview.enabled = false;
         }
-        Task::batch([clear, self.refresh_hugo_posts()])
+        let manager = self.preview_server.clone();
+        let stop_old_preview = Task::perform(
+            async move {
+                if let Some(previous) = previous_root.filter(|previous| previous != &root) {
+                    manager.stop_project(&previous).await;
+                }
+            },
+            |()| cosmic::action::app(Message::PreviewStopped),
+        );
+        Task::batch([clear, self.refresh_hugo_posts(), stop_old_preview])
     }
 
     fn hugo_command(&mut self, args: Vec<String>, list: bool) -> Task<cosmic::Action<Message>> {
@@ -224,6 +234,46 @@ impl AppModel {
             }
         }
         Task::none()
+    }
+
+    pub fn open_browser_preview(&mut self) -> Task<cosmic::Action<Message>> {
+        let Some(root) = self.hugo_root.clone() else {
+            return Task::none();
+        };
+        if self.browser_request.is_some() {
+            return Task::none();
+        }
+        let generation = self.hugo_generation;
+        self.browser_request = Some(generation);
+        self.hugo_output = "Starting Hugo preview of saved files…".into();
+        let manager = self.preview_server.clone();
+        Task::perform(
+            async move { manager.ensure_running(root).await },
+            move |result| cosmic::action::app(Message::PreviewReady(generation, result)),
+        )
+    }
+
+    pub fn preview_ready(
+        &mut self,
+        generation: u64,
+        result: Result<String, String>,
+    ) -> Task<cosmic::Action<Message>> {
+        if self.browser_request != Some(generation) || generation != self.hugo_generation {
+            return Task::none();
+        }
+        self.browser_request = None;
+        match result {
+            Ok(url) => {
+                self.hugo_output = format!(
+                    "Preview ready at {url} (saved files). Save edits to refresh the preview."
+                );
+                self.handle_launch_url(url)
+            }
+            Err(error) => {
+                self.hugo_output = error.clone();
+                self.handle_add_toast(CedillaToast::new(error))
+            }
+        }
     }
 
     pub fn open_project_terminal(&mut self) -> Task<cosmic::Action<Message>> {

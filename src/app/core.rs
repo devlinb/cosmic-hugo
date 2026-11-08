@@ -8,4 +8,5 @@ pub mod utils;
 
 pub mod commands;
 pub mod hugo;
+pub mod preview_server;
 pub mod recovery;

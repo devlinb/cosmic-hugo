@@ -9,6 +9,20 @@ use cosmic::prelude::*;
 use std::sync::Arc;
 
 impl AppModel {
+    fn stop_preview_and_exit(&mut self) -> Task<cosmic::Action<Message>> {
+        if self.preview_stopping {
+            return Task::none();
+        }
+        self.preview_stopping = true;
+        let manager = self.preview_server.clone();
+        Task::perform(
+            async move {
+                manager.stop().await;
+            },
+            |()| cosmic::action::app(Message::PreviewStoppedForExit),
+        )
+    }
+
     pub fn recovery_loaded(
         &mut self,
         result: Result<Option<RecoveryRecord>, String>,
@@ -33,7 +47,7 @@ impl AppModel {
     pub fn sync_recovery(&mut self) -> Task<cosmic::Action<Message>> {
         if !self.recovery_ready {
             if self.exit_requested {
-                std::process::exit(0);
+                return self.stop_preview_and_exit();
             }
             return Task::none();
         }
@@ -42,7 +56,7 @@ impl AppModel {
         }
         if self.recovery_pending.is_some() {
             if self.exit_requested {
-                std::process::exit(0);
+                return self.stop_preview_and_exit();
             }
             return Task::none();
         }
@@ -58,7 +72,7 @@ impl AppModel {
         };
         if record == self.recovery_last {
             if self.exit_requested {
-                std::process::exit(0);
+                return self.stop_preview_and_exit();
             }
             return Task::none();
         }

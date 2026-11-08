@@ -479,3 +479,37 @@ fn startup_restores_project_even_when_last_article_was_removed() {
     assert_eq!(app.hugo_root, Some(root.canonicalize().unwrap()));
     assert_eq!(editor(&app).path, None);
 }
+
+#[test]
+fn browser_click_tracks_one_startup_request() {
+    let dir = TestDir::new();
+    let (root, _) = synthetic_project(&dir);
+    let mut app = app_with_vault(&dir.vault());
+    drop(app.activate_hugo_project(root));
+    drop(app.open_browser_preview());
+    assert_eq!(app.browser_request, Some(app.hugo_generation));
+    drop(app.open_browser_preview());
+    assert_eq!(app.browser_request, Some(app.hugo_generation));
+}
+
+#[test]
+fn stale_preview_completion_cannot_open_browser_for_old_project() {
+    let dir = TestDir::new();
+    let mut app = app_with_vault(&dir.vault());
+    app.hugo_generation = 2;
+    app.browser_request = Some(2);
+    app.hugo_output = "Starting current project".into();
+    drop(app.preview_ready(1, Ok("http://127.0.0.1:1313/".into())));
+    assert_eq!(app.browser_request, Some(2));
+    assert_eq!(app.hugo_output, "Starting current project");
+}
+
+#[test]
+fn preview_failure_clears_busy_state_and_exposes_error() {
+    let dir = TestDir::new();
+    let mut app = app_with_vault(&dir.vault());
+    app.browser_request = Some(app.hugo_generation);
+    drop(app.preview_ready(app.hugo_generation, Err("Hugo template error".into())));
+    assert_eq!(app.browser_request, None);
+    assert_eq!(app.hugo_output, "Hugo template error");
+}

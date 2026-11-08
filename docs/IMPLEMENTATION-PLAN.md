@@ -1,6 +1,6 @@
 # COSMIC Hugo editor implementation plan
 
-Execution results and remaining manual checks are recorded in [PROGRESS.md](PROGRESS.md).
+Execution results and remaining manual checks are recorded in [PROGRESS.md](PROGRESS.md). The later user request for a smart Browser button supersedes the original unmanaged-server choice below: Browser now starts or reuses Hugo and waits for readiness.
 
 ## Decisions and baseline
 

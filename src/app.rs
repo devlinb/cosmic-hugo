@@ -110,6 +110,9 @@ pub struct AppModel {
     recovery_pending: Option<core::recovery::RecoveryRecord>,
     recovery_last: Option<core::recovery::RecoveryRecord>,
     exit_requested: bool,
+    preview_server: core::preview_server::PreviewServer,
+    browser_request: Option<u64>,
+    preview_stopping: bool,
 }
 
 /// Represents the Application State
@@ -274,6 +277,10 @@ pub enum Message {
     BuildSite,
     HugoFinished(CommandResult),
     OpenTerminal,
+    OpenPreview,
+    PreviewReady(u64, Result<String, String>),
+    PreviewStopped,
+    PreviewStoppedForExit,
     TerminalFinished(Result<(), String>),
     RecoveryLoaded(Result<Option<core::recovery::RecoveryRecord>, String>),
     RecoveryTick,
@@ -404,6 +411,9 @@ impl cosmic::Application for AppModel {
             recovery_pending: None,
             recovery_last: None,
             exit_requested: false,
+            preview_server: core::preview_server::PreviewServer::default(),
+            browser_request: None,
+            preview_stopping: false,
         };
 
         // restore last navbar app state
@@ -467,9 +477,17 @@ impl cosmic::Application for AppModel {
                 button::standard("Terminal / Git")
                     .on_press(Message::OpenTerminal)
                     .into(),
-                button::standard("Browser")
-                    .on_press(Message::LaunchUrl("http://localhost:1313".into()))
-                    .into(),
+                button::standard(if self.browser_request.is_some() {
+                    "Starting preview…"
+                } else {
+                    "Browser"
+                })
+                .on_press_maybe(
+                    self.browser_request
+                        .is_none()
+                        .then_some(Message::OpenPreview),
+                )
+                .into(),
             ];
         }
         let State::Ready { preview_state, .. } = &self.state else {
@@ -782,7 +800,10 @@ impl cosmic::Application for AppModel {
         if self.exit_requested
             && !matches!(
                 &message,
-                Message::RecoveryTick | Message::RecoveryLoaded(_) | Message::RecoveryWritten(_, _)
+                Message::RecoveryTick
+                    | Message::RecoveryLoaded(_)
+                    | Message::RecoveryWritten(_, _)
+                    | Message::PreviewStoppedForExit
             )
         {
             return Task::none();
@@ -945,6 +966,12 @@ impl cosmic::Application for AppModel {
             Message::BuildSite => self.request_hugo_action(DiscardChangesAction::BuildSite),
             Message::HugoFinished(result) => self.hugo_finished(result),
             Message::OpenTerminal => self.open_project_terminal(),
+            Message::OpenPreview => self.open_browser_preview(),
+            Message::PreviewReady(generation, result) => self.preview_ready(generation, result),
+            Message::PreviewStopped => Task::none(),
+            Message::PreviewStoppedForExit => {
+                std::process::exit(0);
+            }
             Message::RecoveryTick => self.sync_recovery(),
             Message::RecoveryLoaded(result) => self.recovery_loaded(result),
             Message::RecoveryWritten(record, result) => self.recovery_written(record, result),

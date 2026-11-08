@@ -48,7 +48,7 @@ The Hugo smoke script uses only disposable synthetic content and a spaced path i
 - Perform a hands-on COSMIC editing session: keyboard/focus, selection, scrolling, image paste, theme changes, save/discard/cancel, external editors, and a real kill/restart recovery check on a disposable blog copy. Handler tests and an eight-second startup check do not establish daily-editor reliability.
 - Native Cargo builds are the supported development path. Installation and Flatpak packaging are unverified; the Flatpak scaffold does not bridge host Hugo/terminal commands. The app requires installed Hugo and COSMIC Terminal for its native launch button, with textual fallback instructions if the terminal is missing.
 - This version targets the user's TOML project and `content/posts` layout. Other Hugo layouts/configuration formats are deliberately unsupported. It remembers one project, rather than maintaining a recent-project catalog.
-- No integrated Git client, managed preview server, Publish/deployment automation, rich metadata form, or inline formatted editor was added.
+- No integrated Git client, Publish/deployment automation, rich metadata form, or inline formatted editor was added. Browser startup management was added later at the user's request, as described below.
 - Pedantic Clippy warnings remain. Avoid calling a successful lint command a warning-free audit.
 
 Use `cargo run --locked --bin cosmic-hugo` to try the native application. See [implementation plan](IMPLEMENTATION-PLAN.md) for original tasks and optional later projects.
@@ -66,3 +66,11 @@ Use `cargo run --locked --bin cosmic-hugo` to try the native application. See [i
 Opening a project now writes its path explicitly to COSMIC settings. Previously the in-memory value was changed first, causing the generated change-only setter to skip the disk write. Startup restores the project and its last article together; for existing installations with a missing project setting, it finds the Hugo root above the remembered article. A deleted article leaves the remembered project open.
 
 Validation: all 17 AppModel regression tests pass, including persisted-settings restart and migration cases; `cargo build --locked --offline`, formatting, and whitespace checks pass.
+
+## Smart Browser preview
+
+Browser now checks `http://127.0.0.1:1313/`, reuses a responding external server, or starts Hugo for the selected project with drafts enabled and rendering to memory. It waits for HTTP readiness before launching the browser, prevents duplicate starts, and shows bounded startup output on errors or timeout. Generation checks ignore results from an old project. Switching projects or quitting stops only app-owned Hugo processes; external servers remain running. The preview reflects saved files.
+
+This user request supersedes the original plan's choice to leave server startup entirely in the terminal. Five subprocess tests cover readiness/reuse, external ownership, project changes, errors, and timeout cleanup; three AppModel tests cover duplicate requests, stale completion, and failures. A separate installed-Hugo test also passed against a disposable site, verifying real served HTML and shutdown. Run it explicitly with `cargo test --bin cosmic-hugo installed_hugo_starts_serves_and_stops --locked --offline -- --ignored`.
+
+Preview validation: workspace run passed 53 unit tests and 6 documentation tests, with the real-Hugo check opt-in and one pre-existing ignored example. The opt-in real-Hugo check passed separately. Native build, formatting, and whitespace checks passed.
