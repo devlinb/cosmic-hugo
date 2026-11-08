@@ -6,6 +6,7 @@ use crate::app::core::{
     utils::{self, CedillaToast},
 };
 use crate::app::{AppModel, DiscardChangesAction, Message, PreviewState, State, dialogs};
+use cosmic::cosmic_config::ConfigSet;
 use cosmic::iced::Length;
 use cosmic::{prelude::*, widget};
 use std::path::PathBuf;
@@ -91,7 +92,9 @@ impl AppModel {
         self.hugo_pending_create = None;
         self.config.hugo_project = Some(root.clone());
         if let Some(handler) = &self.config_handler {
-            if let Err(error) = self.config.set_hugo_project(handler, Some(root)) {
+            // Write explicitly: the in-memory path is already updated, so the
+            // generated change-only setter would skip persistence here.
+            if let Err(error) = handler.set("hugo_project", &self.config.hugo_project) {
                 self.hugo_output = format!("Could not remember project: {error}");
             }
         }

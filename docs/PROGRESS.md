@@ -60,3 +60,9 @@ Use `cargo run --locked --bin cosmic-hugo` to try the native application. See [i
 - Use native COSMIC selectable list rows for articles, with wrapping titles, a separate metadata caption, and current-post selection styling.
 - Use normal editor focus behavior: clicking Search or New post slug releases editor focus. Add a widget regression test for outside-click focus release and subsequent input rejection.
 - Validation: `cargo test --workspace --locked --offline` passes 41 unit tests and 6 documentation tests (1 existing ignored); formatting and whitespace checks pass. Native build was rebuilt. Visual interaction still needs confirmation in the restarted app.
+
+## Session restoration correction
+
+Opening a project now writes its path explicitly to COSMIC settings. Previously the in-memory value was changed first, causing the generated change-only setter to skip the disk write. Startup restores the project and its last article together; for existing installations with a missing project setting, it finds the Hugo root above the remembered article. A deleted article leaves the remembered project open.
+
+Validation: all 17 AppModel regression tests pass, including persisted-settings restart and migration cases; `cargo build --locked --offline`, formatting, and whitespace checks pass.

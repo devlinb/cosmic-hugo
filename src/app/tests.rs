@@ -394,3 +394,88 @@ fn hugo_busy_guard_does_not_start_a_queued_project_action() {
     assert_eq!(app.hugo_operation, 0);
     assert!(app.hugo_busy);
 }
+
+fn synthetic_project(dir: &TestDir) -> (PathBuf, PathBuf) {
+    let root = dir.0.join("hugo site");
+    fs::create_dir_all(root.join("content/posts")).unwrap();
+    fs::write(root.join("hugo.toml"), "title = 'Test blog'\n").unwrap();
+    let file = root.join("content/posts/post.md");
+    fs::write(&file, "+++\ntitle = 'Remembered post'\n+++\n\nArticle\n").unwrap();
+    (root, file)
+}
+
+#[test]
+fn opening_project_persists_even_when_memory_already_has_same_path() {
+    use cosmic::cosmic_config::{Config, ConfigGet};
+    let dir = TestDir::new();
+    let (root, _) = synthetic_project(&dir);
+    let root = root.canonicalize().unwrap();
+    let handler = Config::with_custom_path("test.CosmicHugo", 1, dir.0.join("config")).unwrap();
+    let mut app = app_with_vault(&dir.vault());
+    app.config.hugo_project = Some(root.clone());
+    app.config_handler = Some(handler);
+
+    drop(app.activate_hugo_project(root.clone()));
+
+    let saved: Option<PathBuf> = app
+        .config_handler
+        .as_ref()
+        .unwrap()
+        .get("hugo_project")
+        .unwrap();
+    assert_eq!(saved, Some(root));
+}
+
+#[test]
+fn startup_restores_persisted_project_and_its_last_article() {
+    use cosmic::cosmic_config::{Config, ConfigGet, ConfigSet};
+    let dir = TestDir::new();
+    let (root, file) = synthetic_project(&dir);
+    let vault = dir.vault();
+    let handler = Config::with_custom_path("test.CosmicHugo", 1, dir.0.join("config")).unwrap();
+    let mut first_app = app_with_vault(&vault);
+    first_app.config_handler = Some(handler);
+    drop(first_app.activate_hugo_project(root.clone()));
+    let handler = first_app.config_handler.take().unwrap();
+    handler.set("last_open_file", &Some(file.clone())).unwrap();
+
+    let mut restarted = app_with_vault(&vault);
+    restarted.config.hugo_project = handler.get("hugo_project").unwrap();
+    restarted.config.last_open_file = handler.get("last_open_file").unwrap();
+    restarted.config.open_last_file = BoolState::Yes;
+    drop(restarted.handle_startup(None));
+    assert_eq!(restarted.hugo_root, Some(root.canonicalize().unwrap()));
+    assert!(restarted.hugo_busy); // The post list is refreshed as part of restoration.
+    let generation = restarted.load_generation;
+    drop(restarted.update(Message::OpenFile(generation, open_result(&file, "Article"))));
+    assert_eq!(editor(&restarted).path, Some(file.canonicalize().unwrap()));
+    let State::Ready { preview, .. } = &restarted.state else {
+        unreachable!()
+    };
+    assert!(!preview.enabled);
+}
+
+#[test]
+fn startup_recovers_missing_project_setting_from_last_article() {
+    let dir = TestDir::new();
+    let (root, file) = synthetic_project(&dir);
+    let mut app = app_with_vault(&dir.vault());
+    app.config.open_last_file = BoolState::Yes;
+    app.config.last_open_file = Some(file);
+    drop(app.handle_startup(None));
+    assert_eq!(app.hugo_root, Some(root.canonicalize().unwrap()));
+}
+
+#[test]
+fn startup_restores_project_even_when_last_article_was_removed() {
+    let dir = TestDir::new();
+    let (root, file) = synthetic_project(&dir);
+    fs::remove_file(&file).unwrap();
+    let mut app = app_with_vault(&dir.vault());
+    app.config.hugo_project = Some(root.clone());
+    app.config.open_last_file = BoolState::Yes;
+    app.config.last_open_file = Some(file);
+    drop(app.handle_startup(None));
+    assert_eq!(app.hugo_root, Some(root.canonicalize().unwrap()));
+    assert_eq!(editor(&app).path, None);
+}

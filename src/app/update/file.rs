@@ -31,8 +31,22 @@ impl AppModel {
         &mut self,
         open_with_file: Option<PathBuf>,
     ) -> Task<cosmic::Action<Message>> {
+        // Older versions remembered the article but accidentally skipped writing its project.
+        let remembered_project = self.config.hugo_project.clone().or_else(|| {
+            if open_with_file.is_none() && self.config.open_last_file == BoolState::Yes {
+                let file = self.config.last_open_file.as_ref()?;
+                file.parent()?
+                    .ancestors()
+                    .find(|root| {
+                        root.join("hugo.toml").is_file() && root.join("content/posts").is_dir()
+                    })
+                    .map(PathBuf::from)
+            } else {
+                None
+            }
+        });
         // Restore the project before loading a file, so its editor starts without preview.
-        if let Some(root) = self.config.hugo_project.clone() {
+        if let Some(root) = remembered_project {
             let explicit_outside = open_with_file
                 .as_ref()
                 .is_some_and(|path| !canonical(path).starts_with(canonical(&root)));
