@@ -1312,13 +1312,7 @@ fn cedilla_main_view<'a>(
 
     let main_content: Element<'a, Message> = if matches!(preview_state, PreviewState::Hidden) {
         // Editor only view
-        container(column![
-            container(create_title("edit-symbolic", fl!("editor")))
-                .padding(3.)
-                .width(Length::Fill)
-                .class(theme::Container::Card),
-            create_editor()
-        ])
+        container(create_editor())
         .width(Length::Fill)
         .height(Length::Fill)
         .class(theme::Container::Card)
