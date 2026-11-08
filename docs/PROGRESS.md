@@ -74,3 +74,9 @@ Browser now checks `http://127.0.0.1:1313/`, reuses a responding external server
 This user request supersedes the original plan's choice to leave server startup entirely in the terminal. Five subprocess tests cover readiness/reuse, external ownership, project changes, errors, and timeout cleanup; three AppModel tests cover duplicate requests, stale completion, and failures. A separate installed-Hugo test also passed against a disposable site, verifying real served HTML and shutdown. Run it explicitly with `cargo test --bin cosmic-hugo installed_hugo_starts_serves_and_stops --locked --offline -- --ignored`.
 
 Preview validation: workspace run passed 53 unit tests and 6 documentation tests, with the real-Hugo check opt-in and one pre-existing ignored example. The opt-in real-Hugo check passed separately. Native build, formatting, and whitespace checks passed.
+
+## Reading margins and quota stop
+
+Luna completed the final layout adjustment: a centered column capped at 760 px including responsive 16/32 px side gutters, with 24 px vertical breathing room outside the scrolling content. The scrollbar remains at the pane edge and caret scrolling keeps its original content origin. `cargo check --locked --offline` passed; the integrator normalized Rust 2024 formatting and rebuilt the binary.
+
+The five-hour quota reached **30% remaining (70% used)** during this final build. New task dispatch is paused as requested; no further agent work was queued. Completed work covers the native Hugo workflow, save/recovery integrity, readable post navigation and focus fixes, project/article restoration, automatic Hugo browser preview, and reading margins. Remaining work is hands-on desktop evaluation and any subsequent user-requested fixes, plus optional packaging work.

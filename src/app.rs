@@ -1243,6 +1243,9 @@ fn cedilla_main_view<'a>(
 
     let create_editor = move || {
         container(responsive(move |size| {
+            let horizontal_gutter = if size.width < 480. { 16. } else { 32. };
+            let writing_width = size.width.min(760.);
+            let editor_width = (writing_width - 2. * horizontal_gutter).max(0.);
             let highlighter_theme: highlighter::Theme = match app_config.app_theme {
                 AppTheme::Dark => app_config.dark_highlighter_theme.into(),
                 AppTheme::Light => app_config.light_highlighter_theme.into(),
@@ -1255,7 +1258,7 @@ fn cedilla_main_view<'a>(
                 }
             };
 
-            scrollable(
+            let editor = container(
                 TextEditor::new(&editor.content)
                     .id(text_editor_id())
                     .highlight_with::<highlighter::Highlighter>(
@@ -1276,12 +1279,23 @@ fn cedilla_main_view<'a>(
                     .padding(0)
                     .on_action(Message::Edit),
             )
-            .id(editor_scrollable_id())
-            .on_scroll(|vp| Message::ScrollChanged(editor_scrollable_id(), vp))
-            .height(Length::Fixed(size.height - 5.)) // This is a bit of a workaround but it works,
-            .into()
+            .width(Length::Fixed(editor_width));
+
+            let centered_editor = row![horizontal(), editor, horizontal()].width(Length::Fill);
+            let scroll = scrollable(centered_editor)
+                .id(editor_scrollable_id())
+                .on_scroll(|vp| Message::ScrollChanged(editor_scrollable_id(), vp))
+                .width(Length::Fill)
+                .height(Length::Fixed((size.height - 48.).max(0.)));
+
+            // Keep vertical breathing room outside the scrollable so cursor_y()
+            // remains relative to the editor content origin.
+            container(scroll)
+                .padding([24, 0])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
         }))
-        .padding([5, spacing.space_xxs])
         .width(Length::Fill)
         .height(Length::Fill)
     };
