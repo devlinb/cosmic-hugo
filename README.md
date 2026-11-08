@@ -1,65 +1,56 @@
-<div align="center">
-<br>
-<img src="./resources/icons/hicolor/scalable/apps/icon.svg" width="150" />
-<h1 align="center">Cedilla</h1>
+# COSMIC Hugo
 
-![Flathub Version](https://img.shields.io/flathub/v/dev.mariinkys.Cedilla)
-![Flathub Downloads](https://img.shields.io/flathub/downloads/dev.mariinkys.Cedilla)
-![GitHub License](https://img.shields.io/github/license/mariinkys/cedilla)
-![GitHub Repo stars](https://img.shields.io/github/stars/mariinkys/cedilla)
+COSMIC Hugo is an early-stage native Hugo blog editor built by extending
+[Cedilla](https://github.com/mariinkys/cedilla), a Rust and libcosmic Markdown
+editor. It is intended to open an existing Hugo project in place and edit its
+Markdown source files without importing the project into an application vault.
 
-<h3>A markdown text editor for the COSMIC™ desktop</h3>
+Browse and edit posts in COSMIC Hugo, create posts and build with the installed
+Hugo CLI through app buttons, and use an external terminal for Git and
+`hugo server --buildDrafts`. Open the server in a regular browser for preview; this app
+does not provide an embedded preview. Markdown remains the editable source.
 
-<img src="./resources/screenshots/showcase.gif" width=750>
-<img src="./resources/screenshots/main-light.png" width=350>
-<img src="./resources/screenshots/main-dark.png" width=350>
+This checkout is under active development. The native binary has passed a short launch smoke check, but full editing and
+theme behavior still need manual evaluation on COSMIC. See [progress](docs/PROGRESS.md)
+for completed checks and remaining work.
 
-<br><br>
+## Build and run
 
-<a href="https://flathub.org/apps/dev.mariinkys.Cedilla">
-<img width='240' alt='Download on Flathub' src='https://flathub.org/api/badge?locale=en'/>
-</a>
-</div>
-
-## Install
-
-To install your COSMIC application, you will need [just](https://github.com/casey/just), if you're on Pop!\_OS, you can install it with the following command:
+The repository targets Rust 1.95.0. From the repository root:
 
 ```sh
-sudo apt install just
+cargo +1.95.0 build --locked
+cargo +1.95.0 run --locked --bin cosmic-hugo
 ```
 
-After you install it, you can run the following commands to build and install your application:
+Use `cargo +1.95.0 test --workspace --locked` to run the workspace tests.
+`just build-release` builds a release binary. Packaging and installation have
+not yet been validated on a COSMIC desktop. Use the native Cargo build for now;
+the Flatpak scaffold does not yet bridge host Hugo or terminal executables.
 
-```sh
-just build-release
-sudo just install
-```
+## Hugo project safety
 
-## Typst Support
+Open a Hugo project by selecting its existing directory. The project stays at
+its current location; do not use Cedilla vault migration actions on it. Use a
+disposable copy for write experiments until editing, save recovery, and project
+switching have been checked on the target system. Recovery snapshots are stored
+privately under the application state directory. Edits are sampled every two
+seconds and writes are serialized; a crash may lose edits since the last snapshot. Restoring recovery
+loads the editor and never silently overwrites a newer disk file.
 
-The app has some support for [Typst](https://typst.app/) inside `code` blocks. This has been added specially for math and formulas; other Typst features may not work correctly. (But you're free to try). You can add Typst using `typ` or `typst` as the languge attribut inside a `code` block.
-
-<div align="center">
-    <img src="./resources/screenshots/typst-light.png" width=750>
-</div>
-
-## Mermaid Support
-
-The app has support for [Mermaid](https://mermaid.js.org/intro/) Diagrams inside `code` blocks. You can add Mermaid Diagrams using `mmd` or `mermaid` as the languge attribut inside a `code` block. Mermaid Diagrams support in Cedilla is powered by the awesome [merman](https://github.com/Latias94/merman) crate!
-
-<div align="center">
-    <img src="./resources/screenshots/mermaid-light.png" width=750>
-</div>
-    
 ## Attribution
 
-> "[Pop Icons](http://github.com/pop-os/icon-theme)" by [System76](http://system76.com/) is licensed under [CC-SA-4.0](http://creativecommons.org/licenses/by-sa/4.0/)
+COSMIC Hugo retains Cedilla's source editor and builds on the Cedilla project.
+The upstream repository is <https://github.com/mariinkys/cedilla>.
 
-> For Markdown and HTML rendering this app uses the amazing work of [Mrmayman](https://github.com/Mrmayman) with [Frostmark](https://github.com/Mrmayman/frostmark). (Adapted to work with libcosmic and other changes/improvments by me)
+> "[Pop Icons](http://github.com/pop-os/icon-theme)" by [System76](http://system76.com/)
+> is licensed under [CC-SA-4.0](http://creativecommons.org/licenses/by-sa/4.0/).
 
-## Copyright and Licensing
+> Markdown and HTML rendering uses work from [Mrmayman](https://github.com/Mrmayman)
+> with [Frostmark](https://github.com/Mrmayman/frostmark), adapted for libcosmic.
 
-Copyright 2026 © Alex Marín
+## Copyright and licensing
 
-Released under the terms of the [GPL-3.0](./LICENSE)
+Copyright 2026 © Alex Marín. Cedilla-derived code is released under the terms
+of the [GPL-3.0](./LICENSE). Preserve upstream license notices and attribution
+when modifying or distributing this derivative.

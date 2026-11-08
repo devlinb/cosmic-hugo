@@ -3,7 +3,7 @@
 - Source: https://github.com/mariinkys/cedilla
 - Baseline commit: `04568309cb96e4266ada224f5d7c32a326d572ac` (Cedilla 0.1.14).
 - License: GPL-3.0; retain `LICENSE`, SPDX notices, and README attribution, including Frostmark credits.
-- Imported on 2026-11-07 from `/tmp/hugo-editor-research-cedilla`, the brief's existing research checkout. Its origin matches the URL above. GitHub fetch failed with DNS resolution failure, so freshness against GitHub is **not verified**. History is shallow.
+- Imported on 2026-11-07 from `/tmp/hugo-editor-research-cedilla`, the brief's existing research checkout. Its origin matches the URL above. The initial GitHub fetch failed with DNS resolution failure. After sandbox permissions changed, `git ls-remote upstream HEAD` confirmed the same pinned commit and a normal GitHub fetch succeeded. History is shallow.
 - The upstream files were checked out at the workspace root. `PROJECT-BRIEF.md` was preserved; `AGENTS.md` was corrected for the editor application.
 
 ## Git in this workspace
@@ -14,4 +14,6 @@ The earlier `.git-local/` workaround remains ignored as a backup; do not use it 
 
 ## Inspection limits
 
-No application build or desktop evaluation has been performed during planning. The installed Hugo resolves to `/snap/bin/hugo`; both version and content-list commands fail under this session's Snap restrictions. Confirm Hugo's CSV columns and command support on the host before implementing its adapter. Dependency versions remain those of upstream `Cargo.lock`.
+The initial research did not compile Cedilla. Implementation now uses pinned Rust 1.95.0 (`rust-toolchain.toml`), because Rust 1.89 could not build upstream's pinned dependencies. The current derivative builds and starts; see `PROGRESS.md` for final checks and remaining manual evaluation.
+
+Installed Snap Hugo 0.169.0 works under the new permissions. Its observed list schema is `path,slug,title,date,expiryDate,publishDate,draft,permalink,kind,section`. Snap cannot access disposable sites under `/tmp`; `scripts/smoke-hugo.sh` creates and removes its synthetic site inside this repository instead. Upstream dependency versions remain pinned; `Cargo.lock` changes identify the derivative and expose existing CSV/TOML dependencies directly.

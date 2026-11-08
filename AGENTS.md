@@ -7,11 +7,11 @@ Build a native COSMIC Hugo editor by extending Cedilla, a Rust/libcosmic applica
 ## Project Structure
 
 - `src/app.rs`: application state, messages, subscriptions, and views.
-- `src/app/core/`: editor, history, project navigation, and file utilities.
+- `src/app/core/`: editor/history, Hugo discovery, command runner, recovery, and file utilities.
 - `src/app/update/`: message handlers; `src/config.rs`: persisted COSMIC settings.
 - `widgets/`: adapted text editor; `frostmark/`: existing rendering implementation.
 - `i18n/`, `resources/`: translations, desktop metadata, and icons.
-- `docs/`: implementation tasks and upstream provenance.
+- `docs/`: implementation tasks, upstream provenance, and execution progress.
 
 The target blog is `/home/devlinb/code/Generative-Storytelling-Blog`. Use disposable copies for write experiments. Opening a Hugo project must never move or import it into Cedilla's vault.
 

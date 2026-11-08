@@ -1,5 +1,7 @@
 # COSMIC Hugo editor implementation plan
 
+Execution results and remaining manual checks are recorded in [PROGRESS.md](PROGRESS.md).
+
 ## Decisions and baseline
 
 Extend Cedilla's existing source editor and native theme integration. First release: open a Hugo folder, browse/search posts, edit/save safely, create via archetypes, build with visible errors, and open a terminal for Git and Hugo server. No Git library, staging UI, embedded browser, or managed preview server is needed. This narrows the earlier brief's Git-client scope according to the latest user direction. Formatted editing remains optional; source editing is the planning assumption, not a claim that MarkText parity exists.
