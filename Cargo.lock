@@ -785,39 +785,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cedilla"
-version = "0.1.14"
-dependencies = [
- "anywho",
- "base64 0.23.1",
- "dirs 7.0.0",
- "font-kit",
- "frostmark",
- "futures-util",
- "gotenberg_pdf",
- "grep",
- "i18n-embed",
- "i18n-embed-fl",
- "icu_collator",
- "icu_locale",
- "ignore",
- "jiff",
- "libcosmic",
- "notify",
- "open",
- "percent-encoding",
- "pulldown-cmark",
- "regex",
- "reqwest",
- "rust-embed",
- "serde",
- "slotmap",
- "tokio",
- "url",
- "widgets",
-]
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1244,6 +1211,41 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "xdg",
+]
+
+[[package]]
+name = "cosmic-hugo"
+version = "0.1.14"
+dependencies = [
+ "anywho",
+ "base64 0.23.1",
+ "csv",
+ "dirs 7.0.0",
+ "font-kit",
+ "frostmark",
+ "futures-util",
+ "gotenberg_pdf",
+ "grep",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "icu_collator",
+ "icu_locale",
+ "ignore",
+ "jiff",
+ "libcosmic",
+ "notify",
+ "open",
+ "percent-encoding",
+ "pulldown-cmark",
+ "regex",
+ "reqwest",
+ "rust-embed",
+ "serde",
+ "slotmap",
+ "tokio",
+ "toml 0.8.23",
+ "url",
+ "widgets",
 ]
 
 [[package]]

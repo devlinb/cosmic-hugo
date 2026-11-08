@@ -1,7 +1,7 @@
 # Name of the application's binary.
-name := 'cedilla'
+name := 'cosmic-hugo'
 # The unique ID of the application.
-appid := 'dev.mariinkys.Cedilla'
+appid := 'io.github.devlinb.CosmicHugo'
 
 # Path to root file system, which defaults to `/`.
 rootdir := ''
@@ -41,7 +41,7 @@ clean-dist: clean clean-vendor
 
 # Compiles with debug profile
 build-debug *args:
-    cargo build {{args}}
+    cargo +1.95.0 build --locked {{args}}
 
 # Compiles with release profile
 build-release *args: (build-debug '--release' args)
@@ -58,7 +58,7 @@ check-json: (check '--message-format=json')
 
 # Run the application for testing purposes
 run *args:
-    env RUST_BACKTRACE=full cargo run --release {{args}}
+    env RUST_BACKTRACE=full cargo +1.95.0 run --locked --release --bin cosmic-hugo {{args}}
 
 # Installs files
 install:

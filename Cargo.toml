@@ -1,14 +1,15 @@
 [package]
-name = "cedilla"
+name = "cosmic-hugo"
 version = "0.1.14"
 edition = "2024"
+rust-version = "1.95"
 license = "GPL-3.0"
 description = "A markdown text editor for the COSMIC™ desktop"
 repository = "https://github.com/mariinkys/cedilla"
 
 [[bin]]
 path = "src/main.rs"
-name = "cedilla"
+name = "cosmic-hugo"
 
 [dependencies]
 # LibCOSMIC Dependencies
@@ -20,6 +21,8 @@ open.workspace = true
 rust-embed.workspace = true
 
 # Various Dependencies
+csv = "1.4"
+toml = "0.8.23"
 serde.workspace = true
 tokio.workspace = true
 anywho.workspace = true
@@ -61,7 +64,7 @@ rust-embed = "8.13.0"
 
 # Added by me
 serde = { version = "1.0.229", features = ["derive"] }
-tokio = { version = "1.53.1", features = ["fs", "time"] }
+tokio = { version = "1.53.1", features = ["fs", "time", "process", "io-util", "macros", "rt-multi-thread"] }
 anywho = "0.1.3"
 dirs = "7.0.0"
 ignore = "0.4.34"

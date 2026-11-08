@@ -1,13 +1,11 @@
 [Desktop Entry]
-Name=Cedilla
-Comment=A markdown text editor
-Comment[cs]=Editor textu Markdown
+Name=COSMIC Hugo
+Comment=Hugo blog editor
 Type=Application
-Icon=dev.mariinkys.Cedilla
-Exec=cedilla %F
+Icon=io.github.devlinb.CosmicHugo
+Exec=cosmic-hugo %F
 Terminal=false
 StartupNotify=true
 Categories=COSMIC;Utility;TextTools;Office;TextEditor;
-Keywords=COSMIC;Markdown;MD;Editor;Text;Writing;Notes;Documentation;Markup;Preview;
-Keywords[cs]=COSMIC;Markdown;MD;Editor;Text;Psaní;Poznámky;Dokumentace;Markup;Náhled;
+Keywords=COSMIC;Hugo;Blog;Markdown;MD;Editor;Text;Writing;Posts;
 MimeType=text/markdown;text/x-markdown;
