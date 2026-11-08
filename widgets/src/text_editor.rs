@@ -9,22 +9,20 @@
 //!
 //! # Example
 //! ```no_run
-//! # mod iced { pub mod widget { pub use iced_widget::*; } pub use iced_widget::Renderer; pub use iced_widget::core::*; }
-//! # pub type Element<'a, Message> = iced_widget::core::Element<'a, Message, iced_widget::Theme, iced_widget::Renderer>;
-//! #
-//! use iced::widget::text_editor;
+//! use cosmic::Element;
+//! use widgets::{text_editor::{Action, Content}, TextEditor};
 //!
 //! struct State {
-//!    content: text_editor::Content,
+//!    content: Content,
 //! }
 //!
 //! #[derive(Debug, Clone)]
 //! enum Message {
-//!     Edit(text_editor::Action)
+//!     Edit(Action)
 //! }
 //!
 //! fn view(state: &State) -> Element<'_, Message> {
-//!     text_editor(&state.content)
+//!     TextEditor::new(&state.content)
 //!         .placeholder("Type something here...")
 //!         .on_action(Message::Edit)
 //!         .into()
@@ -88,22 +86,20 @@ impl From<widget::Id> for Id {
 ///
 /// # Example
 /// ```no_run
-/// # mod iced { pub mod widget { pub use iced_widget::*; } pub use iced_widget::Renderer; pub use iced_widget::core::*; }
-/// # pub type Element<'a, Message> = iced_widget::core::Element<'a, Message, iced_widget::Theme, iced_widget::Renderer>;
-/// #
-/// use iced::widget::text_editor;
+/// use cosmic::Element;
+/// use widgets::{text_editor::{Action, Content}, TextEditor};
 ///
 /// struct State {
-///    content: text_editor::Content,
+///    content: Content,
 /// }
 ///
 /// #[derive(Debug, Clone)]
 /// enum Message {
-///     Edit(text_editor::Action)
+///     Edit(Action)
 /// }
 ///
 /// fn view(state: &State) -> Element<'_, Message> {
-///     text_editor(&state.content)
+///     TextEditor::new(&state.content)
 ///         .placeholder("Type something here...")
 ///         .on_action(Message::Edit)
 ///         .into()

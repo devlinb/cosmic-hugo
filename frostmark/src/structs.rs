@@ -304,14 +304,15 @@ impl<'a, M: 'a, T: 'a> MarkWidget<'a, M, T> {
     ///
     /// ```no_run
     /// use frostmark::{MarkWidget, MarkState, UpdateMsg};
+    /// use cosmic::{self, Element};
     ///
     /// struct App { mark_state: MarkState }
     /// #[derive(Clone)]
     /// enum Message { UpdateDocument(UpdateMsg) }
     ///
     /// impl App {
-    ///     fn view(&self) -> iced::Element<'_, Message> {
-    ///         iced::widget::container(
+    ///     fn view(&self) -> Element<'_, Message> {
+    ///         cosmic::widget::container(
     ///             MarkWidget::new(&self.mark_state)
     ///                 .on_updating_state(|n| Message::UpdateDocument(n))
     ///         ).padding(10).into()

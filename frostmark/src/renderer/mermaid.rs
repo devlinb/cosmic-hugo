@@ -32,7 +32,7 @@ impl<'a, M: Clone + 'static, T: ValidTheme + 'a> MarkWidget<'a, M, T> {
         let entry = CACHE
             .with_borrow(|c| c.get(&key).cloned())
             .unwrap_or_else(|| {
-               let r = render_mermaid(source, is_dark).ok();
+                let r = render_mermaid(source, is_dark).ok();
                 CACHE.with_borrow_mut(|c| {
                     if c.len() > 64 {
                         c.clear(); // editing a diagram creates one key per keystroke
@@ -91,7 +91,9 @@ const DARK: Look = Look {
     note_bg: "#422006",
     note_border: "#f59e0b",
     note_text: "#fef3c7",
-    series: ["#60a5fa", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#22d3ee"],
+    series: [
+        "#60a5fa", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#22d3ee",
+    ],
 };
 
 const LIGHT: Look = Look {
@@ -107,7 +109,9 @@ const LIGHT: Look = Look {
     note_bg: "#fef9c3",
     note_border: "#eab308",
     note_text: "#713f12",
-    series: ["#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4"],
+    series: [
+        "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4",
+    ],
 };
 
 pub fn render_mermaid_png(
@@ -152,8 +156,7 @@ pub fn render_mermaid_png(
     };
 
     let resolved = Presentation::new().with_theme(theme).resolve();
-    let renderer =
-        Renderer::new().with_engine(resolved.materialize_engine(merman::Engine::new()));
+    let renderer = Renderer::new().with_engine(resolved.materialize_engine(merman::Engine::new()));
 
     let output = renderer.render(RenderRequest::png(
         source,
@@ -179,8 +182,8 @@ pub fn render_mermaid_png(
 fn render_mermaid(source: &str, is_dark: bool) -> Result<Rendered, Box<dyn std::error::Error>> {
     let (bytes, width) = render_mermaid_png(source, is_dark, SCALE)?;
 
-    let rgba = ::image::load_from_memory_with_format(&bytes, ::image::ImageFormat::Png)?
-        .into_rgba8();
+    let rgba =
+        ::image::load_from_memory_with_format(&bytes, ::image::ImageFormat::Png)?.into_rgba8();
     let (w, h) = rgba.dimensions();
     Ok((Handle::from_rgba(w, h, rgba.into_raw()), width))
 }
