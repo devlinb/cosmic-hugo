@@ -6,6 +6,7 @@ Icon=io.github.devlinb.CosmicHugo
 Exec=cosmic-hugo %F
 Terminal=false
 StartupNotify=true
+StartupWMClass=io.github.devlinb.CosmicHugo
 Categories=COSMIC;Utility;TextTools;Office;TextEditor;
 Keywords=COSMIC;Hugo;Blog;Markdown;MD;Editor;Text;Writing;Posts;
 MimeType=text/markdown;text/x-markdown;

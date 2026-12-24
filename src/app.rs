@@ -5,12 +5,12 @@ use crate::app::context_page::ContextPage;
 use crate::app::core::commands::CommandResult;
 use crate::app::core::editor::EditorState;
 use crate::app::core::hugo::{Post, PostFilter};
-use crate::app::core::preview::MarkdownPreview;
-use crate::app::core::project::{ProjectNode, canonical};
+use crate::app::core::publish::{PUBLISH_CONFIG_FILE, PublishConfig, PublishMode};
 use crate::app::core::utils::clipboard::{ClipboardContent, PasteMode};
 use crate::app::core::utils::search::SearchAction;
-use crate::app::core::utils::{self, CedillaToast, Image};
+use crate::app::core::utils::{self, CedillaToast};
 use crate::app::dialogs::{DialogPage, DialogState};
+use crate::app::update::publish::{PublishConfigInput, PublishConfirmState, PublishOutcome};
 use crate::config::{AppTheme, BoolState, CONFIG_VERSION, CedillaConfig, ConfigInput, ShowState};
 use crate::key_binds::key_binds;
 use crate::{fl, icons};
@@ -23,14 +23,10 @@ use cosmic::iced::widget::{center, column, row, scrollable, tooltip};
 use cosmic::iced::{Alignment, Event, Font, Length, Padding, Subscription, highlighter};
 use cosmic::widget::space::horizontal;
 use cosmic::widget::{self, about::About, menu};
-use cosmic::widget::{
-    ToastId, Toasts, button, container, nav_bar, pane_grid, responsive, segmented_button, text,
-    text_input, toaster,
-};
+use cosmic::widget::{ToastId, Toasts, button, container, responsive, text, text_input, toaster};
 use cosmic::{cosmic_config, prelude::*, surface, theme};
-use frostmark::{MarkWidget, UpdateMsg};
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use widgets::{TextEditor, text_editor};
@@ -50,10 +46,6 @@ pub struct AppModel {
     toasts: Toasts<Message>,
     /// Application state which is managed by the COSMIC runtime.
     core: cosmic::Core,
-    /// Application navbar
-    nav_model: segmented_button::SingleSelectModel,
-    /// Path of the navbar item that was last right clicked (fallback for the context menu actions)
-    nav_context_path: Option<PathBuf>,
     /// Dialog Pages of the Application
     dialog_pages: VecDeque<DialogPage>,
     /// Holds the state of the application dialogs
@@ -78,14 +70,6 @@ pub struct AppModel {
     cedilla_font: Font,
     // Syntax Highlighting Themes
     highlighter_themes: Vec<String>,
-    /// Currently selected path on the navbar (i need these for accurate file creadtion deletion...)
-    selected_nav_path: Option<PathBuf>,
-    /// Folders expanded in the navbar (canonical paths, the vault root included)
-    expanded_folders: HashSet<PathBuf>,
-    /// Bumped on every debounced preview refresh request; only the latest one re-renders
-    preview_generation: u64,
-    /// Gotenberg client, needed for Pdf exporting
-    gotenberg_client: gotenberg_pdf::Client,
     /// Application State
     state: State,
     document_generation: u64,
@@ -103,7 +87,6 @@ pub struct AppModel {
     hugo_query: String,
     hugo_filter: PostFilter,
     hugo_output: String,
-    hugo_slug: String,
     hugo_pending_create: Option<PathBuf>,
     recovery_ready: bool,
     recovery_busy: bool,
@@ -113,36 +96,21 @@ pub struct AppModel {
     preview_server: core::preview_server::PreviewServer,
     browser_request: Option<u64>,
     preview_stopping: bool,
+    publish_config: PublishConfig,
+    publish_modes: Vec<String>,
+    publish_hugo_args_input: String,
+    publish_command_args_input: String,
+    publish_base_url: Option<String>,
+    publish_dirty: bool,
 }
 
 /// Represents the Application State
-#[allow(clippy::large_enum_variant)]
 enum State {
     Loading,
     Ready {
         /// Holds the state for editor related fields
         editor: EditorState,
-        /// Holds the state for preview related fields
-        preview: MarkdownPreview,
-        /// Pane grid state
-        panes: pane_grid::State<PaneContent>,
-        /// Controls if the preview is hidden or not
-        preview_state: PreviewState,
     },
-}
-
-/// Content type for each pane
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PaneContent {
-    Editor,
-    Preview,
-}
-
-/// State of the markdown preview in the app
-#[derive(Debug, Clone)]
-pub enum PreviewState {
-    Hidden,
-    Shown,
 }
 
 /// Possible actions after asking to discard changes in the warning [`DialogPage`]
@@ -153,6 +121,7 @@ pub enum DiscardChangesAction {
     NewFile,
     OpenProject(PathBuf),
     BuildSite,
+    PublishSite,
     CreatePost(String),
 }
 
@@ -181,19 +150,11 @@ pub enum Message {
 
     /// Asks to execute various actions related to the application dialogs
     DialogAction(dialogs::DialogAction),
-    /// Right click on a NavBar Item
-    NavBarContext(segmented_button::Entity),
-    /// Fired when a menu item is chosen
-    NavMenuAction(NavMenuAction),
 
     /// Startup Message, checks config and set's the state as needed
     Startup(Option<PathBuf>),
     /// Creates a new empty file (no path)
     NewFile,
-    /// Creates a new markdown file in the vault
-    NewVaultFile(String),
-    /// Creates a new folder in the vault
-    NewVaultFolder(String),
     /// Save the current file
     SaveFile,
     /// Callback after opening a new file
@@ -208,17 +169,6 @@ pub enum Message {
     /// Fired when the watcher detects an external change to the open file
     ExternalFileChanged(PathBuf),
 
-    /// Deletes the given vault folder or file
-    DeleteNode(PathBuf),
-    /// Renames the given vault folder or file
-    RenameNode(PathBuf, String),
-    /// Moves the given vault folder or file into the target folder
-    MoveNode(PathBuf, PathBuf),
-    /// Ask to move the main vault to another path
-    MoveVault,
-    /// Callback after asking to move the vault
-    VaultMoved(Result<PathBuf, anywho::Error>),
-
     /// Callback after some action is performed on the text editor
     Edit(text_editor::Action),
     /// Apply formatting to selected text
@@ -229,8 +179,6 @@ pub enum Message {
     Redo,
     /// Scroll the editor to the cursor (sent after edits, once the text is laid out)
     EnsureCursorVisible,
-    /// Debounced preview re-render (carries the generation it was scheduled for)
-    RefreshPreview(u64),
     /// Search related action requested
     Search(SearchAction),
     /// Smart paste (pastes images as Markdown or standard text)
@@ -239,19 +187,6 @@ pub enum Message {
     ClipboardData(PasteMode, Option<ClipboardContent>),
     /// Plain text clipboard contents, fallback when no typed data could be read
     ClipboardText(PasteMode, Option<String>),
-    /// A checkbox in the preview was clicked (index in the document, new value)
-    ToggleCheckbox(usize, bool),
-
-    /// Update the HTML renderer state
-    UpdateMarkState(UpdateMsg),
-    /// Callback after a Markdown image has been downloaded
-    ImageDownloaded(Result<Image, anywho::Error>),
-    /// Set's the preview to the desired state
-    SetPreviewState(PreviewState),
-    /// Pane grid resized callback
-    PaneResized(pane_grid::ResizeEvent),
-    /// Pane grid dragged callback
-    PaneDragged(pane_grid::DragEvent),
     /// Scrollable position changed
     ScrollChanged(widget::Id, scrollable::Viewport),
 
@@ -261,8 +196,6 @@ pub enum Message {
     /// Open the given path in the default file explorer
     OpenInFileExplorer(PathBuf),
 
-    /// Export current document to PDF
-    ExportPDF,
     /// Callback after using asks to close the app
     AppCloseRequested,
     SelectProject,
@@ -271,40 +204,28 @@ pub enum Message {
     PostsListed(CommandResult),
     HugoQuery(String),
     HugoFilter(PostFilter),
-    HugoSlug(String),
-    NewPost,
+    OpenNewPostDialog,
+    CreatePost(String),
+    DismissHugoOutput,
     OpenPost(PathBuf),
     BuildSite,
+    PublishSite,
+    PublishConfigInput(PublishConfigInput),
+    PublishScriptPicked(Option<String>),
+    PublishSetupConfirm(PublishConfig),
+    PublishGitStatusLoaded(CommandResult, PublishConfig, String, bool),
+    PublishExecute(PublishConfirmState),
+    PublishFinished(PublishOutcome),
     HugoFinished(CommandResult),
-    OpenTerminal,
     OpenPreview,
     PreviewReady(u64, Result<String, String>),
     PreviewStopped,
     PreviewStoppedForExit,
-    TerminalFinished(Result<(), String>),
     RecoveryLoaded(Result<Option<core::recovery::RecoveryRecord>, String>),
     RecoveryTick,
     RecoveryWritten(Option<core::recovery::RecoveryRecord>, Result<(), String>),
     RestoreRecovery,
     DiscardRecovery,
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[allow(clippy::enum_variant_names)]
-pub enum NavMenuAction {
-    DeleteNode(segmented_button::Entity),
-    RenameNode(segmented_button::Entity),
-    MoveNode(segmented_button::Entity),
-    OpenNodeFileManager(segmented_button::Entity),
-    OpenFolderCreationDialog(segmented_button::Entity),
-    OpenVaultFileCreationDialog(segmented_button::Entity),
-}
-
-impl cosmic::widget::menu::Action for NavMenuAction {
-    type Message = cosmic::Action<Message>;
-    fn message(&self) -> Self::Message {
-        cosmic::Action::App(Message::NavMenuAction(*self))
-    }
 }
 
 /// Create a COSMIC application from the app model
@@ -346,8 +267,6 @@ impl cosmic::Application for AppModel {
             .developers([("mariinkys", "kysdev.owjga@aleeas.com")])
             .comments("\"Pop Icons\" by System76 is licensed under CC-SA-4.0");
 
-        let gotenberg_url = flags.config.gotenberg_url.clone();
-
         let font = if let Some(ref name) = flags.config.selected_font_family {
             let static_name: &'static str = Box::leak(name.clone().into_boxed_str());
             Font {
@@ -367,8 +286,6 @@ impl cosmic::Application for AppModel {
         let mut app = AppModel {
             toasts: Toasts::new(Message::CloseToast),
             core,
-            nav_model: nav_bar::Model::builder().build(),
-            nav_context_path: None,
             context_page: ContextPage::default(),
             dialog_pages: VecDeque::default(),
             dialog_state: DialogState::default(),
@@ -377,17 +294,18 @@ impl cosmic::Application for AppModel {
             modifiers: Modifiers::empty(),
             config_handler: flags.config_handler,
             config: flags.config,
-            app_themes: vec![fl!("match-desktop"), fl!("dark"), fl!("light")],
+            app_themes: vec![
+                fl!("match-desktop"),
+                fl!("dark"),
+                fl!("light"),
+                fl!("linen"),
+            ],
             system_fonts: font_options,
             cedilla_font: font,
             highlighter_themes: highlighter::Theme::ALL
                 .iter()
                 .map(|t| t.to_string())
                 .collect(),
-            selected_nav_path: None,
-            expanded_folders: HashSet::new(),
-            preview_generation: 0,
-            gotenberg_client: gotenberg_pdf::Client::new(&gotenberg_url),
             state: State::Loading,
             document_generation: 0,
             load_generation: 0,
@@ -404,7 +322,6 @@ impl cosmic::Application for AppModel {
             hugo_query: String::new(),
             hugo_filter: PostFilter::All,
             hugo_output: String::new(),
-            hugo_slug: String::new(),
             hugo_pending_create: None,
             recovery_ready: false,
             recovery_busy: false,
@@ -414,6 +331,14 @@ impl cosmic::Application for AppModel {
             preview_server: core::preview_server::PreviewServer::default(),
             browser_request: None,
             preview_stopping: false,
+            publish_config: PublishConfig::default(),
+            publish_modes: PublishMode::labels(),
+            publish_hugo_args_input: core::publish::format_args(
+                &PublishConfig::default().hugo_args,
+            ),
+            publish_command_args_input: String::new(),
+            publish_base_url: None,
+            publish_dirty: false,
         };
 
         // restore last navbar app state
@@ -421,29 +346,6 @@ impl cosmic::Application for AppModel {
             ShowState::Show => app.core.nav_bar_set_toggled(true),
             ShowState::Hide => app.core.nav_bar_set_toggled(false),
         }
-
-        // load vault
-        let vault_path = PathBuf::from(&app.config.vault_path);
-        if !(vault_path.exists() && vault_path.is_dir()) {
-            eprintln!("Vault not found, trying to fallback to default path");
-            let default_vault_path = PathBuf::from(CedillaConfig::default().vault_path);
-
-            #[allow(clippy::collapsible_if)]
-            if let Some(handler) = &app.config_handler {
-                if let Err(err) = app
-                    .config
-                    .set_vault_path(handler, default_vault_path.to_string_lossy().to_string())
-                {
-                    eprintln!("{err}");
-                }
-            }
-
-            app.config.vault_path = default_vault_path.to_string_lossy().to_string();
-        }
-
-        let vault_path = canonical(&app.config.vault_path());
-        app.expanded_folders.insert(vault_path);
-        app.rebuild_nav();
 
         // Startup tasks.
         let tasks = vec![
@@ -471,11 +373,11 @@ impl cosmic::Application for AppModel {
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
         if self.hugo_root.is_some() {
             return vec![
+                button::suggested("Publish")
+                    .on_press_maybe((!self.hugo_busy).then_some(Message::PublishSite))
+                    .into(),
                 button::standard("Build")
                     .on_press_maybe((!self.hugo_busy).then_some(Message::BuildSite))
-                    .into(),
-                button::standard("Terminal / Git")
-                    .on_press(Message::OpenTerminal)
                     .into(),
                 button::standard(if self.browser_request.is_some() {
                     "Starting preview…"
@@ -490,32 +392,11 @@ impl cosmic::Application for AppModel {
                 .into(),
             ];
         }
-        let State::Ready { preview_state, .. } = &self.state else {
-            return vec![];
-        };
-
-        let preview_button = match preview_state {
-            PreviewState::Hidden => tooltip(
-                widget::button::icon(icons::get_handle("show-symbolic", 18))
-                    .on_press(Message::MenuAction(MenuAction::TogglePreview))
-                    .class(theme::Button::Icon),
-                container(text("Ctrl+H"))
-                    .class(cosmic::theme::Container::Background)
-                    .padding(8.),
-                tooltip::Position::Bottom,
-            ),
-            PreviewState::Shown => tooltip(
-                widget::button::icon(icons::get_handle("hide-symbolic", 18))
-                    .on_press(Message::MenuAction(MenuAction::TogglePreview))
-                    .class(theme::Button::Icon),
-                container(text("Ctrl+H"))
-                    .class(cosmic::theme::Container::Background)
-                    .padding(8.),
-                tooltip::Position::Bottom,
-            ),
-        };
-
-        vec![container(preview_button).into()]
+        vec![
+            button::suggested("Open Hugo Project")
+                .on_press(Message::SelectProject)
+                .into(),
+        ]
     }
 
     fn nav_bar(&self) -> Option<Element<'_, cosmic::action::Action<Message>>> {
@@ -529,9 +410,11 @@ impl cosmic::Application for AppModel {
         Some(
             container(
                 column![
-                    text::title4("Posts"),
-                    text::body("Open a Hugo project from the File menu to browse its posts.")
+                    text::title4("COSMIC Hugo"),
+                    text::body("Open a Hugo project folder to browse, edit, and publish posts.")
                         .width(Length::Fill),
+                    button::suggested("Open Hugo Project")
+                        .on_press(cosmic::action::app(Message::SelectProject)),
                 ]
                 .spacing(12),
             )
@@ -540,140 +423,6 @@ impl cosmic::Application for AppModel {
             .height(Length::Fill)
             .into(),
         )
-    }
-
-    fn nav_model(&self) -> Option<&nav_bar::Model> {
-        Some(&self.nav_model)
-    }
-
-    fn nav_context_menu(&self) -> Option<Vec<widget::menu::Tree<cosmic::Action<Message>>>> {
-        if self.hugo_root.is_some() {
-            return None;
-        }
-        // All of the weird code with the ButtonDisabled stuff is because there seems to be many issues
-        // with menu_inner crashing the app if there are more items in some context menus so all menus
-        // must have the same number of items
-        Some(cosmic::widget::menu::nav_context(
-            &std::collections::HashMap::new(),
-            self.nav_model
-                .iter()
-                .map(|e| {
-                    // only one entry for root node
-                    if self.nav_model.indent(e).unwrap_or(0) == 0 {
-                        vec![
-                            cosmic::widget::menu::Item::ButtonDisabled(
-                                fl!("delete"),
-                                None,
-                                NavMenuAction::DeleteNode(e),
-                            ),
-                            cosmic::widget::menu::Item::ButtonDisabled(
-                                fl!("rename"),
-                                None,
-                                NavMenuAction::RenameNode(e),
-                            ),
-                            cosmic::widget::menu::Item::ButtonDisabled(
-                                fl!("move-to"),
-                                None,
-                                NavMenuAction::MoveNode(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("open-file-manager"),
-                                None,
-                                NavMenuAction::OpenNodeFileManager(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("new-folder"),
-                                None,
-                                NavMenuAction::OpenFolderCreationDialog(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("new-vault-file"),
-                                None,
-                                NavMenuAction::OpenVaultFileCreationDialog(e),
-                            ),
-                        ]
-                    } else {
-                        // no need to use this for now as we don't have different context menu options for files and folders
-                        // let node = self.nav_model.data::<ProjectNode>(e)?;
-                        vec![
-                            cosmic::widget::menu::Item::Button(
-                                fl!("delete"),
-                                None,
-                                NavMenuAction::DeleteNode(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("rename"),
-                                None,
-                                NavMenuAction::RenameNode(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("move-to"),
-                                None,
-                                NavMenuAction::MoveNode(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("open-file-manager"),
-                                None,
-                                NavMenuAction::OpenNodeFileManager(e),
-                            ),
-                            // If the entity is a file both creation dialogs will store the new folder/file in the parent folder
-                            cosmic::widget::menu::Item::Button(
-                                fl!("new-folder"),
-                                None,
-                                NavMenuAction::OpenFolderCreationDialog(e),
-                            ),
-                            cosmic::widget::menu::Item::Button(
-                                fl!("new-vault-file"),
-                                None,
-                                NavMenuAction::OpenVaultFileCreationDialog(e),
-                            ),
-                        ]
-                    }
-                })
-                .collect(),
-        ))
-    }
-
-    fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<cosmic::Action<Message>> {
-        let Some(node) = self.nav_model.data::<ProjectNode>(id).cloned() else {
-            return Task::none();
-        };
-
-        match node {
-            ProjectNode::Folder { path, open, .. } => {
-                if open {
-                    self.expanded_folders.remove(&path);
-                } else {
-                    self.expanded_folders.insert(path.clone());
-                }
-
-                // new files / folders from the menu go into the last clicked folder
-                self.selected_nav_path = Some(path);
-                self.rebuild_nav();
-                Task::none()
-            }
-            ProjectNode::File { path, .. } => {
-                let State::Ready { editor, .. } = &self.state else {
-                    return Task::none();
-                };
-
-                // the highlight only moves once the file is actually opened (see handle_open_file),
-                // so cancelling the "discard changes" dialog leaves it on the current file
-                if editor.path.as_ref() == Some(&path) {
-                    return Task::none();
-                }
-
-                if editor.is_dirty && editor.needs_confirmation() {
-                    Task::done(cosmic::action::app(Message::DialogAction(
-                        dialogs::DialogAction::OpenConfirmCloseFileDialog(
-                            DiscardChangesAction::OpenFile(path),
-                        ),
-                    )))
-                } else {
-                    self.open_file_task(path)
-                }
-            }
-        }
     }
 
     /// Display a dialog if requested.
@@ -698,18 +447,10 @@ impl cosmic::Application for AppModel {
     fn view(&self) -> Element<'_, Self::Message> {
         let content: Element<_> = match &self.state {
             State::Loading => center(text(fl!("loading"))).into(),
-            State::Ready {
-                editor,
-                preview,
-                panes,
-                preview_state,
-                ..
-            } => cedilla_main_view(
+            State::Ready { editor } => cedilla_main_view(
                 &self.config,
                 editor,
-                preview,
-                panes,
-                preview_state,
+                self.hugo_root.as_deref(),
                 self.cedilla_font,
             ),
         };
@@ -822,34 +563,16 @@ impl cosmic::Application for AppModel {
             // Menu
             Message::MenuAction(action) => self.handle_menu_action(action),
 
-            // Dialog & NavBar
+            // Dialog
             Message::DialogAction(action) => self.handle_dialog_action(action),
-            Message::NavBarContext(entity) => self.handle_nav_bar_context(entity),
-            Message::NavMenuAction(action) => self.handle_nav_menu_action(action),
 
             // File
             Message::Startup(open_with_file) => self.handle_startup(open_with_file),
             Message::NewFile => {
                 if self.hugo_root.is_some() {
-                    self.request_hugo_action(DiscardChangesAction::CreatePost(
-                        self.hugo_slug.clone(),
-                    ))
+                    self.handle_dialog_action(dialogs::DialogAction::OpenNewHugoPostDialog)
                 } else {
                     self.handle_new_file()
-                }
-            }
-            Message::NewVaultFile(name) => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_new_vault_file(name)
-                }
-            }
-            Message::NewVaultFolder(name) => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_new_vault_folder(name)
                 }
             }
             Message::SaveFile => self.handle_save_file(),
@@ -881,57 +604,17 @@ impl cosmic::Application for AppModel {
             Message::DiscardChanges(action) => self.handle_discard_changes(action),
             Message::ExternalFileChanged(path) => self.handle_external_file_changed(path),
 
-            // Vault / Node
-            Message::DeleteNode(path) => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_delete_node(path)
-                }
-            }
-            Message::RenameNode(path, name) => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_rename_node(path, name)
-                }
-            }
-            Message::MoveNode(path, target) => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_move_node(path, target)
-                }
-            }
-            Message::MoveVault => {
-                if self.hugo_root.is_some() {
-                    Task::none()
-                } else {
-                    self.handle_move_vault()
-                }
-            }
-            Message::VaultMoved(result) => self.handle_vault_moved(result),
-
             // Editor
             Message::Edit(action) => self.handle_edit(action),
             Message::ApplyFormatting(action) => self.handle_apply_formatting(action),
             Message::Undo => self.handle_undo(),
             Message::Redo => self.handle_redo(),
             Message::EnsureCursorVisible => self.handle_ensure_cursor_visible(),
-            Message::RefreshPreview(generation) => self.handle_refresh_preview(generation),
 
             Message::Search(action) => self.handle_search(action),
             Message::SmartPaste => self.handle_smart_paste(),
             Message::ClipboardData(mode, content) => self.handle_clipboard_data(mode, content),
             Message::ClipboardText(mode, text) => self.handle_clipboard_text(mode, text),
-            Message::ToggleCheckbox(index, value) => self.handle_toggle_checkbox(index, value),
-
-            // Preview / Pane
-            Message::UpdateMarkState(msg) => self.handle_update_mark_state(msg),
-            Message::ImageDownloaded(result) => self.handle_image_downloaded(result),
-            Message::SetPreviewState(state) => self.handle_set_preview_state(state),
-            Message::PaneResized(event) => self.handle_pane_resized(event),
-            Message::PaneDragged(event) => self.handle_pane_dragged(event),
             Message::ScrollChanged(id, viewport) => self.handle_scroll_changed(id, viewport),
 
             // Config
@@ -939,7 +622,6 @@ impl cosmic::Application for AppModel {
 
             // Others
             Message::OpenInFileExplorer(path) => self.handle_open_in_file_explorer(&path),
-            Message::ExportPDF => self.handle_export_pdf(),
             Message::AppCloseRequested => self.handle_app_close_requested(),
             Message::SelectProject => self.select_hugo_project(),
             Message::ProjectSelected(path) => self.project_selected(path),
@@ -953,19 +635,30 @@ impl cosmic::Application for AppModel {
                 self.hugo_filter = filter;
                 Task::none()
             }
-            Message::HugoSlug(slug) => {
-                self.hugo_slug = slug;
+            Message::OpenNewPostDialog => {
+                self.handle_dialog_action(dialogs::DialogAction::OpenNewHugoPostDialog)
+            }
+            Message::CreatePost(slug) => {
+                self.request_hugo_action(DiscardChangesAction::CreatePost(slug))
+            }
+            Message::DismissHugoOutput => {
+                self.hugo_output.clear();
                 Task::none()
             }
             Message::OpenPost(path) => {
                 self.request_hugo_action(DiscardChangesAction::OpenFile(path))
             }
-            Message::NewPost => {
-                self.request_hugo_action(DiscardChangesAction::CreatePost(self.hugo_slug.clone()))
-            }
             Message::BuildSite => self.request_hugo_action(DiscardChangesAction::BuildSite),
+            Message::PublishSite => self.request_hugo_action(DiscardChangesAction::PublishSite),
+            Message::PublishConfigInput(input) => self.handle_publish_config_input(input),
+            Message::PublishScriptPicked(path) => self.publish_script_picked(path),
+            Message::PublishSetupConfirm(config) => self.confirm_publish_setup(config),
+            Message::PublishGitStatusLoaded(result, config, msg, is_draft) => {
+                self.publish_git_status_loaded(result, config, msg, is_draft)
+            }
+            Message::PublishExecute(state) => self.execute_publish(state),
+            Message::PublishFinished(outcome) => self.publish_finished(outcome),
             Message::HugoFinished(result) => self.hugo_finished(result),
-            Message::OpenTerminal => self.open_project_terminal(),
             Message::OpenPreview => self.open_browser_preview(),
             Message::PreviewReady(generation, result) => self.preview_ready(generation, result),
             Message::PreviewStopped => Task::none(),
@@ -982,13 +675,6 @@ impl cosmic::Application for AppModel {
                     .retain(|page| !matches!(page, DialogPage::RecoverUnsaved));
                 self.sync_recovery()
             }
-            Message::TerminalFinished(result) => match result {
-                Ok(()) => Task::none(),
-                Err(error) => {
-                    self.hugo_output = error;
-                    Task::none()
-                }
-            },
         };
         if let State::Ready { editor, .. } = &mut self.state {
             editor.is_dirty = editor.needs_confirmation();
@@ -1012,9 +698,10 @@ impl AppModel {
     /// Settings context page
     pub fn settings(&self) -> Element<'_, Message> {
         let app_theme_selected = match self.config.app_theme {
+            AppTheme::System => 0,
             AppTheme::Dark => 1,
             AppTheme::Light => 2,
-            AppTheme::System => 0,
+            AppTheme::Linen => 3,
         };
 
         let light_theme_selected = highlighter::Theme::ALL
@@ -1025,18 +712,9 @@ impl AppModel {
             .iter()
             .position(|t| *t == self.config.dark_highlighter_theme.0);
 
-        let location_label = if let (Ok(vault), Ok(data_dir)) = (
-            self.config.vault_path().canonicalize(),
-            dirs::data_dir().unwrap().canonicalize(),
-        ) {
-            if vault.starts_with(data_dir) {
-                fl!("vault-default-location")
-            } else {
-                self.config.vault_path.to_string()
-            }
-        } else {
-            self.config.vault_path.to_string()
-        };
+        let linen_theme_selected = highlighter::Theme::ALL
+            .iter()
+            .position(|t| *t == self.config.linen_highlighter_theme.0);
 
         let font_selected = self
             .config
@@ -1045,6 +723,213 @@ impl AppModel {
             .and_then(|name| self.system_fonts.iter().position(|f| f == name))
             .map(|i| i + 1) // offset by 1 because "Default" is at index 0
             .unwrap_or(0);
+
+        let mut publish_section = widget::settings::section().title("Publish");
+        if let Some(root) = &self.hugo_root {
+            let dotfile = root.join(PUBLISH_CONFIG_FILE);
+            publish_section = publish_section
+                .add(
+                    widget::column::with_children(vec![
+                        text::caption(format!(
+                            "Stored in {} (commit to share, or add to .gitignore).",
+                            dotfile.display()
+                        ))
+                        .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
+                        .into(),
+                    ])
+                    .spacing(cosmic::theme::spacing().space_xxxs),
+                )
+                .add(
+                    widget::settings::item::builder("Publish method").control(widget::dropdown(
+                        &self.publish_modes,
+                        Some(self.publish_config.mode.to_index()),
+                        |idx| Message::PublishConfigInput(PublishConfigInput::ModeChanged(idx)),
+                    )),
+                );
+
+            match self.publish_config.mode {
+                PublishMode::None => {}
+                PublishMode::Git => {
+                    publish_section = publish_section
+                        .add(
+                            widget::settings::item::builder("Push built files (public/)").control(
+                                widget::dropdown(
+                                    BoolState::all_labels(),
+                                    Some(if self.publish_config.git_push_built_files {
+                                        0
+                                    } else {
+                                        1
+                                    }),
+                                    |idx| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::GitPushBuiltFiles(idx == 0),
+                                        )
+                                    },
+                                ),
+                            ),
+                        )
+                        .add(
+                            widget::column::with_children(vec![
+                                text::caption("Git remote (optional, defaults to upstream)").into(),
+                                text_input("origin", &self.publish_config.git_remote)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::GitRemoteChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                                text::caption("Git branch (optional, defaults to current branch)")
+                                    .into(),
+                                text_input("main", &self.publish_config.git_branch)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::GitBranchChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                            ])
+                            .spacing(cosmic::theme::spacing().space_xxs),
+                        );
+                    if self.publish_config.git_push_built_files {
+                        publish_section = publish_section.add(
+                            widget::column::with_children(vec![
+                                text::caption("Hugo build arguments").into(),
+                                text_input("--gc --minify", &self.publish_hugo_args_input)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::HugoArgsChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                            ])
+                            .spacing(cosmic::theme::spacing().space_xxs),
+                        );
+                    }
+                }
+                PublishMode::HugoDeploy => {
+                    publish_section = publish_section
+                        .add(
+                            widget::settings::item::builder("Run Hugo build first").control(
+                                widget::dropdown(
+                                    BoolState::all_labels(),
+                                    Some(if self.publish_config.run_hugo_build {
+                                        0
+                                    } else {
+                                        1
+                                    }),
+                                    |idx| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::RunHugoBuild(idx == 0),
+                                        )
+                                    },
+                                ),
+                            ),
+                        )
+                        .add(
+                            widget::column::with_children(vec![
+                                text::caption("Hugo build arguments").into(),
+                                text_input("--gc --minify", &self.publish_hugo_args_input)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::HugoArgsChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                                text::caption("Deploy target (optional, --target <name>)").into(),
+                                text_input("production", &self.publish_config.deploy_target)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::DeployTargetChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                            ])
+                            .spacing(cosmic::theme::spacing().space_xxs),
+                        );
+                }
+                PublishMode::CustomCommand => {
+                    publish_section = publish_section
+                        .add(
+                            widget::column::with_children(vec![
+                                text::caption("Script or executable (runs in project root)").into(),
+                                row![
+                                    text_input("./publish.sh", &self.publish_config.command)
+                                        .on_input(|v| {
+                                            Message::PublishConfigInput(
+                                                PublishConfigInput::CommandChanged(v),
+                                            )
+                                        }),
+                                    button::standard("Browse").on_press(
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::BrowseCommand,
+                                        ),
+                                    ),
+                                ]
+                                .spacing(cosmic::theme::spacing().space_xxs)
+                                .align_y(Alignment::Center)
+                                .into(),
+                                text::caption("Arguments (optional, space-separated)").into(),
+                                text_input("--prod", &self.publish_command_args_input)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::CommandArgsChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                            ])
+                            .spacing(cosmic::theme::spacing().space_xxs),
+                        )
+                        .add(
+                            widget::settings::item::builder("Run Hugo build first").control(
+                                widget::dropdown(
+                                    BoolState::all_labels(),
+                                    Some(if self.publish_config.run_hugo_build {
+                                        0
+                                    } else {
+                                        1
+                                    }),
+                                    |idx| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::RunHugoBuild(idx == 0),
+                                        )
+                                    },
+                                ),
+                            ),
+                        );
+                    if self.publish_config.run_hugo_build {
+                        publish_section = publish_section.add(
+                            widget::column::with_children(vec![
+                                text::caption("Hugo build arguments").into(),
+                                text_input("--gc --minify", &self.publish_hugo_args_input)
+                                    .on_input(|v| {
+                                        Message::PublishConfigInput(
+                                            PublishConfigInput::HugoArgsChanged(v),
+                                        )
+                                    })
+                                    .into(),
+                            ])
+                            .spacing(cosmic::theme::spacing().space_xxs),
+                        );
+                    }
+                }
+            }
+
+            publish_section = publish_section.add(
+                row![
+                    button::standard("Auto-detect")
+                        .on_press(Message::PublishConfigInput(PublishConfigInput::AutoDetect)),
+                    horizontal(),
+                    button::suggested(if self.publish_dirty { "Save *" } else { "Save" })
+                        .on_press(Message::PublishConfigInput(PublishConfigInput::Save)),
+                ]
+                .spacing(cosmic::theme::spacing().space_xxs)
+                .align_y(Alignment::Center),
+            );
+        } else {
+            publish_section = publish_section.add(text::caption(
+                "Open a Hugo project to configure its publish workflow (.cosmic-hugo.toml).",
+            ));
+        }
 
         widget::settings::view_column(vec![
             widget::settings::section()
@@ -1067,6 +952,13 @@ impl AppModel {
                     widget::settings::item::builder(fl!("dark-highlighter")).control(
                         widget::dropdown(&self.highlighter_themes, dark_theme_selected, |index| {
                             Message::ConfigInput(ConfigInput::UpdateDarkHighlighterTheme(index))
+                        }),
+                    ),
+                )
+                .add(
+                    widget::settings::item::builder(fl!("linen-highlighter")).control(
+                        widget::dropdown(&self.highlighter_themes, linen_theme_selected, |index| {
+                            Message::ConfigInput(ConfigInput::UpdateLinenHighlighterTheme(index))
                         }),
                     ),
                 )
@@ -1103,52 +995,9 @@ impl AppModel {
                     ),
                 )
                 .into(),
+            publish_section.into(),
             widget::settings::section()
                 .title(fl!("general"))
-                .add(
-                    cosmic::widget::column::with_children(vec![
-                        row![
-                            text::body(fl!("move-vault")),
-                            horizontal(),
-                            widget::tooltip(
-                                widget::icon(icons::get_handle("dialog-information-symbolic", 18)),
-                                container(
-                                    column![
-                                        text(fl!("flatpak-permissions")),
-                                        text(fl!("flatpak-permissions-note"))
-                                    ]
-                                    .spacing(10.)
-                                )
-                                .padding(6.)
-                                .max_width(250.),
-                                tooltip::Position::Left
-                            ),
-                        ]
-                        .align_y(Alignment::Center)
-                        .into(),
-                        row![
-                            column![
-                                text::body(fl!("current-location")),
-                                button::custom(
-                                    text(location_label)
-                                        .wrapping(cosmic::iced::core::text::Wrapping::Glyph)
-                                        .width(Length::Fill)
-                                )
-                                .on_press(Message::OpenInFileExplorer(PathBuf::from(
-                                    self.config.vault_path.clone()
-                                )))
-                                .class(theme::Button::Link)
-                            ]
-                            .width(Length::FillPortion(1)),
-                            widget::button::destructive(fl!("move-vault"))
-                                .on_press(Message::MoveVault)
-                                .width(Length::Shrink)
-                        ]
-                        .align_y(Alignment::Center)
-                        .into(),
-                    ])
-                    .spacing(cosmic::theme::spacing().space_xxs),
-                )
                 .add(
                     widget::settings::item::builder(fl!("last-file")).control(widget::dropdown(
                         BoolState::all_labels(),
@@ -1159,41 +1008,6 @@ impl AppModel {
                             )))
                         },
                     )),
-                )
-                .add(
-                    widget::settings::item::builder(fl!("scrollbar-sync")).control(
-                        widget::dropdown(
-                            BoolState::all_labels(),
-                            Some(self.config.scrollbar_sync.to_index()),
-                            |index| {
-                                Message::ConfigInput(ConfigInput::ScrollbarSync(
-                                    BoolState::from_index(index),
-                                ))
-                            },
-                        ),
-                    ),
-                )
-                .add(
-                    cosmic::widget::column::with_children(vec![
-                        column![
-                            text::body(fl!("pdf-exporting")),
-                            text::caption(fl!("gotenberg-url"))
-                        ]
-                        .into(),
-                        text_input(fl!("gotenberg-url"), &self.config.gotenberg_url)
-                            .on_input(|v| Message::ConfigInput(ConfigInput::GotenbergUrlInput(v)))
-                            .into(),
-                        row![
-                            button::text(fl!("more-info")).on_press(Message::LaunchUrl(
-                                String::from("https://gotenberg.dev/")
-                            )),
-                            horizontal(),
-                            button::suggested(fl!("apply"))
-                                .on_press(Message::ConfigInput(ConfigInput::GotenbergUrlSave))
-                        ]
-                        .into(),
-                    ])
-                    .spacing(cosmic::theme::spacing().space_xxs),
                 )
                 .into(),
             widget::settings::section()
@@ -1234,176 +1048,95 @@ impl AppModel {
 fn cedilla_main_view<'a>(
     app_config: &'a CedillaConfig,
     editor: &'a EditorState,
-    preview: &'a MarkdownPreview,
-    panes: &'a pane_grid::State<PaneContent>,
-    preview_state: &'a PreviewState,
+    hugo_root: Option<&'a Path>,
     font: Font,
 ) -> Element<'a, Message> {
     let spacing = theme::active().cosmic().spacing;
 
-    let create_editor = move || {
-        container(responsive(move |size| {
-            let horizontal_gutter = if size.width < 480. { 16. } else { 32. };
-            let writing_width = size.width.min(760.);
-            let editor_width = (writing_width - 2. * horizontal_gutter).max(0.);
-            let highlighter_theme: highlighter::Theme = match app_config.app_theme {
-                AppTheme::Dark => app_config.dark_highlighter_theme.into(),
-                AppTheme::Light => app_config.light_highlighter_theme.into(),
-                AppTheme::System => {
-                    if theme::is_dark() {
-                        app_config.dark_highlighter_theme.into()
-                    } else {
-                        app_config.light_highlighter_theme.into()
-                    }
+    let main_content: Element<'a, Message> = container(responsive(move |size| {
+        let horizontal_gutter = if size.width < 480. { 16. } else { 32. };
+        let writing_width = size.width.min(760.);
+        let editor_width = (writing_width - 2. * horizontal_gutter).max(0.);
+        let highlighter_theme: highlighter::Theme = match app_config.app_theme {
+            AppTheme::Dark => app_config.dark_highlighter_theme.into(),
+            AppTheme::Light => app_config.light_highlighter_theme.into(),
+            AppTheme::Linen => app_config.linen_highlighter_theme.into(),
+            AppTheme::System => {
+                if theme::is_dark() {
+                    app_config.dark_highlighter_theme.into()
+                } else {
+                    app_config.light_highlighter_theme.into()
                 }
-            };
+            }
+        };
 
-            let editor = container(
-                TextEditor::new(&editor.content)
-                    .id(text_editor_id())
-                    .highlight_with::<highlighter::Highlighter>(
-                        highlighter::Settings {
-                            theme: highlighter_theme,
-                            token: editor
-                                .path
-                                .as_ref()
-                                .and_then(|path| path.extension()?.to_str())
-                                .unwrap_or("md")
-                                .to_string(),
-                        },
-                        |highlight, _theme| highlight.to_format(),
-                    )
-                    .key_binding(text_editor_key_bindings)
-                    .size(app_config.text_size)
-                    .font(font)
-                    .padding(0)
-                    .on_action(Message::Edit),
-            )
-            .width(Length::Fixed(editor_width));
-
-            let centered_editor = row![horizontal(), editor, horizontal()].width(Length::Fill);
-            let scroll = scrollable(centered_editor)
-                .id(editor_scrollable_id())
-                .on_scroll(|vp| Message::ScrollChanged(editor_scrollable_id(), vp))
-                .width(Length::Fill)
-                .height(Length::Fixed((size.height - 48.).max(0.)));
-
-            // Keep vertical breathing room outside the scrollable so cursor_y()
-            // remains relative to the editor content origin.
-            container(scroll)
-                .padding([24, 0])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
-        }))
-        .width(Length::Fill)
-        .height(Length::Fill)
-    };
-
-    let create_title = |icon_name: &str, title: String| {
-        row![
-            icons::get_icon_owned(icon_name.to_string(), 18).size(16),
-            text(title.to_uppercase()).font(Font::MONOSPACE).size(14),
-        ]
-        .spacing(spacing.space_xxs)
-        .padding([5, spacing.space_xxs])
-        .align_y(Alignment::Center)
-    };
-
-    let main_content: Element<'a, Message> = if matches!(preview_state, PreviewState::Hidden) {
-        // Editor only view
-        container(create_editor())
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .class(theme::Container::Card)
-        .into()
-    } else {
-        // Pane grid with editor and preview
-        pane_grid::PaneGrid::new(panes, |_pane, content, _is_focused| {
-            let (title, icon_name) = match content {
-                PaneContent::Editor => (fl!("editor"), "edit-symbolic"),
-                PaneContent::Preview => (fl!("preview"), "show-symbolic"),
-            };
-
-            let highlighter_theme: highlighter::Theme = match app_config.app_theme {
-                AppTheme::Dark => app_config.dark_highlighter_theme.into(),
-                AppTheme::Light => app_config.light_highlighter_theme.into(),
-                AppTheme::System => {
-                    if theme::is_dark() {
-                        app_config.dark_highlighter_theme.into()
-                    } else {
-                        app_config.light_highlighter_theme.into()
-                    }
-                }
-            };
-
-            let pane_content: Element<'a, Message> = match content {
-                PaneContent::Editor => create_editor().into(),
-                PaneContent::Preview => container(
-                    scrollable(
-                        MarkWidget::new(&preview.markstate)
-                            .on_updating_state(Message::UpdateMarkState)
-                            .on_clicking_link(Message::LaunchUrl)
-                            .on_copying_code(Message::CopyToClipboard)
-                            .on_toggling_checkbox(Message::ToggleCheckbox)
-                            .font(font)
-                            .text_size(app_config.text_size)
-                            .code_highlight_theme(highlighter_theme)
-                            .on_drawing_image(|info| {
-                                if let Some(image) = preview.images.get(info.url).cloned() {
-                                    let mut img = widget::image(image);
-                                    if let Some(w) = info.width {
-                                        img = img.width(w);
-                                    }
-                                    if let Some(h) = info.height {
-                                        img = img.height(h);
-                                    }
-                                    img.into()
-                                } else if let Some(svg_f) = preview.svgs.get(info.url).cloned() {
-                                    let mut svg = widget::svg(svg_f);
-                                    if let Some(w) = info.width {
-                                        svg = svg.width(w);
-                                    }
-                                    if let Some(h) = info.height {
-                                        svg = svg.height(h);
-                                    }
-                                    svg.into()
-                                } else {
-                                    text(fl!("loading-image")).into()
-                                }
-                            }),
-                    )
-                    .id(preview_scrollable_id())
-                    .on_scroll(|vp| Message::ScrollChanged(preview_scrollable_id(), vp))
-                    .width(Length::Fill),
+        let editor = container(
+            TextEditor::new(&editor.content)
+                .id(text_editor_id())
+                .highlight_with::<highlighter::Highlighter>(
+                    highlighter::Settings {
+                        theme: highlighter_theme,
+                        token: editor
+                            .path
+                            .as_ref()
+                            .and_then(|path| path.extension()?.to_str())
+                            .unwrap_or("md")
+                            .to_string(),
+                    },
+                    |highlight, _theme| highlight.to_format(),
                 )
-                .padding(spacing.space_xxs)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
-            };
+                .key_binding(text_editor_key_bindings)
+                .size(app_config.text_size)
+                .font(font)
+                .padding(0)
+                .on_action(Message::Edit),
+        )
+        .width(Length::Fixed(editor_width));
 
-            pane_grid::Content::new(pane_content)
-                .title_bar(pane_grid::TitleBar::new(create_title(icon_name, title)).padding(3.))
-                .class(theme::Container::Card)
+        let centered_editor = row![horizontal(), editor, horizontal()].width(Length::Fill);
+        let scroll = scrollable(centered_editor)
+            .id(editor_scrollable_id())
+            .on_scroll(|vp| Message::ScrollChanged(editor_scrollable_id(), vp))
+            .width(Length::Fill)
+            .height(Length::Fixed((size.height - 48.).max(0.)));
+
+        // Keep vertical breathing room outside the scrollable so cursor_y()
+        // remains relative to the editor content origin.
+        container(scroll)
+            .padding([24, 0])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }))
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .class(if app_config.app_theme == AppTheme::Linen {
+        theme::Container::custom(|_theme| cosmic::iced::widget::container::Style {
+            background: Some(cosmic::iced::Background::Color(
+                cosmic::iced::Color::from_rgb(0.984, 0.969, 0.933), // #FBF7EE warm linen sheet
+            )),
+            text_color: Some(cosmic::iced::Color::from_rgb(0.247, 0.216, 0.184)), // #3F372F soft espresso ink
+            border: cosmic::iced::Border {
+                color: cosmic::iced::Color::from_rgb(0.878, 0.839, 0.765), // #E0D6C3 warm border
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..Default::default()
         })
-        .on_drag(Message::PaneDragged)
-        .on_resize(10, Message::PaneResized)
-        .spacing(spacing.space_xxs)
-        .into()
-    };
+    } else {
+        theme::Container::Card
+    })
+    .into();
 
     let status_bar: Element<Message> = {
-        let file_path = match editor.path.as_deref().and_then(Path::to_str) {
+        let file_path = match editor.path.as_deref() {
             Some(path) => {
-                if path.starts_with(&app_config.vault_path) {
-                    let relative = path
-                        .trim_start_matches(&*app_config.vault_path)
-                        .trim_start_matches('/');
-                    text(relative).size(12)
-                } else {
-                    text(path).size(12)
-                }
+                let display = hugo_root
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .into_owned();
+                text(display).size(12)
             }
             None => text(fl!("new-file")).size(12),
         };
@@ -1464,12 +1197,6 @@ fn cedilla_main_view<'a>(
                     .on_press(Message::ApplyFormatting(utils::SelectionAction::Heading1)),
                 button::icon(icons::get_handle("helperbar/rule-symbolic", 18))
                     .on_press(Message::ApplyFormatting(utils::SelectionAction::Rule)),
-                horizontal(),
-                button::icon(icons::get_handle("helperbar/pdf-symbolic", 18)).on_press_maybe(
-                    app_config
-                        .is_gotenberg_configured()
-                        .then_some(Message::ExportPDF)
-                )
             ]
             .padding(spacing.space_xxs)
             .spacing(spacing.space_xxs),
@@ -1682,11 +1409,6 @@ fn editor_scrollable_id() -> widget::Id {
     widget::Id::new("editor_scroll")
 }
 
-/// Returns the cotnent preview scrollable Id
-fn preview_scrollable_id() -> widget::Id {
-    widget::Id::new("preview_scroll")
-}
-
 /// Returns the text editor id
 fn text_editor_id() -> widgets::text_editor::Id {
     widgets::text_editor::Id::from(widget::Id::new("text_editor"))
@@ -1695,13 +1417,6 @@ fn text_editor_id() -> widgets::text_editor::Id {
 /// Returns the search input id
 pub fn search_input_id() -> widget::Id {
     widget::Id::new("search_input")
-}
-
-/// Creates the default panes for the app
-fn create_default_panes() -> pane_grid::State<PaneContent> {
-    let (mut panes, first_pane) = pane_grid::State::new(PaneContent::Editor);
-    panes.split(pane_grid::Axis::Vertical, first_pane, PaneContent::Preview);
-    panes
 }
 
 #[cfg(test)]

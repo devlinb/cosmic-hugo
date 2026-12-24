@@ -18,14 +18,8 @@ pub enum MenuAction {
     OpenFile,
     /// Create a new empty file
     NewFile,
-    /// Create a new vault file
-    NewVaultFile,
-    /// Create a new vault folder
-    NewVaultFolder,
     /// Save the current file
     SaveFile,
-    /// Toggle the preview for the current file
-    TogglePreview,
     /// Undo
     Undo,
     /// Redo
@@ -48,10 +42,7 @@ impl menu::action::MenuAction for MenuAction {
             MenuAction::Settings => Message::MenuAction(MenuAction::Settings),
             MenuAction::OpenFile => Message::MenuAction(MenuAction::OpenFile),
             MenuAction::NewFile => Message::MenuAction(MenuAction::NewFile),
-            MenuAction::NewVaultFile => Message::MenuAction(MenuAction::NewVaultFile),
-            MenuAction::NewVaultFolder => Message::MenuAction(MenuAction::NewVaultFolder),
             MenuAction::SaveFile => Message::MenuAction(MenuAction::SaveFile),
-            MenuAction::TogglePreview => Message::MenuAction(MenuAction::TogglePreview),
             MenuAction::Undo => Message::MenuAction(MenuAction::Undo),
             MenuAction::Redo => Message::MenuAction(MenuAction::Redo),
             MenuAction::PasteImage => Message::MenuAction(MenuAction::PasteImage),

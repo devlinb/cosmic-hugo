@@ -5,7 +5,7 @@ use crate::app::core::{
     hugo::{self, PostFilter},
     utils::{self, CedillaToast},
 };
-use crate::app::{AppModel, DiscardChangesAction, Message, PreviewState, State, dialogs};
+use crate::app::{AppModel, DiscardChangesAction, Message, State, dialogs};
 use cosmic::cosmic_config::ConfigSet;
 use cosmic::iced::Length;
 use cosmic::{prelude::*, widget};
@@ -54,6 +54,7 @@ impl AppModel {
         match action {
             DiscardChangesAction::OpenProject(path) => self.activate_hugo_project(path),
             DiscardChangesAction::BuildSite => self.start_hugo_build(),
+            DiscardChangesAction::PublishSite => self.start_publish_flow(),
             DiscardChangesAction::CreatePost(slug) => self.create_hugo_post(slug),
             other => self.handle_discard_changes(other),
         }
@@ -91,6 +92,7 @@ impl AppModel {
         self.hugo_posts.clear();
         self.hugo_query.clear();
         self.hugo_pending_create = None;
+        self.load_project_publish_config(&root);
         self.config.hugo_project = Some(root.clone());
         if let Some(handler) = &self.config_handler {
             // Write explicitly: the in-memory path is already updated, so the
@@ -104,15 +106,6 @@ impl AppModel {
             editor.saved_content = editor.content.text();
         }
         let clear = self.handle_new_file();
-        if let State::Ready {
-            preview_state,
-            preview,
-            ..
-        } = &mut self.state
-        {
-            *preview_state = PreviewState::Hidden;
-            preview.enabled = false;
-        }
         let manager = self.preview_server.clone();
         let stop_old_preview = Task::perform(
             async move {
@@ -134,7 +127,9 @@ impl AppModel {
         }
         self.hugo_busy = true;
         self.hugo_operation = self.hugo_operation.wrapping_add(1);
-        self.hugo_output = format!("Running hugo {}…", args.join(" "));
+        if !list {
+            self.hugo_output = format!("Running hugo {}…", args.join(" "));
+        }
         let request = CommandRequest {
             project_root: root,
             generation: self.hugo_generation,
@@ -169,7 +164,6 @@ impl AppModel {
         if result.success {
             match hugo::parse_posts(&result.project_root, &result.stdout) {
                 Ok(posts) => {
-                    self.hugo_output = format!("{} posts loaded", posts.len());
                     self.hugo_posts = posts;
                 }
                 Err(error) => {
@@ -226,13 +220,13 @@ impl AppModel {
             return Task::none();
         }
         self.hugo_busy = false;
-        self.hugo_output = command_output(&result);
         if let Some(path) = self.hugo_pending_create.take() {
             if result.success {
-                self.hugo_slug.clear();
+                self.hugo_output.clear();
                 return Task::batch([self.refresh_hugo_posts(), self.open_file_task(path)]);
             }
         }
+        self.hugo_output = command_output(&result);
         Task::none()
     }
 
@@ -276,44 +270,35 @@ impl AppModel {
         }
     }
 
-    pub fn open_project_terminal(&mut self) -> Task<cosmic::Action<Message>> {
-        let Some(root) = self.hugo_root.clone() else {
-            return Task::none();
-        };
-        self.hugo_output = format!(
-            "Project: {}\nIn the terminal:\ngit status\ngit diff\ngit add -- <path>\ngit commit\ngit push\nhugo server --buildDrafts\nOpen http://localhost:1313 after starting Hugo.",
-            root.display()
-        );
-        Task::perform(
-            async move {
-                // COSMIC Terminal supports this working-directory argument. No shell string.
-                tokio::process::Command::new("cosmic-term").arg("--working-directory").arg(root).spawn()
-                .map(|_| ()).map_err(|error| format!("Could not open cosmic-term: {error}. Open your terminal in the project folder and run Git or hugo server --buildDrafts."))
-            },
-            |result| cosmic::action::app(Message::TerminalFinished(result)),
-        )
-    }
-
     pub fn hugo_navigation(&self) -> Element<'_, Message> {
         let posts = hugo::filtered_posts(&self.hugo_posts, &self.hugo_query, self.hugo_filter);
         let selected_path = match &self.state {
             State::Ready { editor, .. } => editor.path.as_deref(),
             _ => None,
         };
-        let mut items = widget::list::list_column().list_item_padding([10, 12]);
+        let mut items = widget::list::list_column().list_item_padding([8, 12]);
         let no_matches = posts.is_empty();
         for post in posts {
             let selected = selected_path == Some(post.path.as_path());
-            let metadata = format!("{}{}", post.date, if post.draft { " · Draft" } else { "" });
-            let content = widget::column::with_children(vec![
+            let short_date = format_post_date(&post.date);
+            let metadata = match (short_date.is_empty(), post.draft) {
+                (true, true) => "Draft".to_string(),
+                (true, false) => String::new(),
+                (false, true) => format!("{short_date} · Draft"),
+                (false, false) => short_date,
+            };
+            let mut row_items: Vec<Element<Message>> = vec![
                 widget::text::body(post.title)
                     .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
                     .width(Length::Fill)
                     .into(),
-                widget::text::caption(metadata).width(Length::Fill).into(),
-            ])
-            .spacing(4)
-            .width(Length::Fill);
+            ];
+            if !metadata.is_empty() {
+                row_items.push(widget::text::caption(metadata).width(Length::Fill).into());
+            }
+            let content = widget::column::with_children(row_items)
+                .spacing(2)
+                .width(Length::Fill);
             items = items.add(
                 widget::list::button(content)
                     .selected(selected)
@@ -321,61 +306,128 @@ impl AppModel {
             );
         }
         if no_matches {
-            items = items.add(widget::text(if self.hugo_posts.is_empty() {
+            items = items.add(widget::text::caption(if self.hugo_posts.is_empty() {
                 "No posts loaded."
             } else {
                 "No matching posts."
             }));
         }
-        let root = self
+
+        let site_name = self
+            .hugo_root
+            .as_ref()
+            .and_then(|root| root.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Posts".into());
+        let full_root = self
             .hugo_root
             .as_ref()
             .map(|root| root.display().to_string())
             .unwrap_or_default();
-        widget::column::with_children(vec![
-            widget::text::title4("Posts").into(),
-            widget::text::caption(root)
-                .width(Length::Fill)
-                .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
-                .into(),
-            widget::text_input("Search posts", &self.hugo_query)
+
+        let filter_btn = |label: &'static str, filter: PostFilter| {
+            let active = self.hugo_filter == filter;
+            if active {
+                widget::button::suggested(label)
+                    .on_press(Message::HugoFilter(filter))
+                    .into()
+            } else {
+                widget::button::standard(label)
+                    .on_press(Message::HugoFilter(filter))
+                    .into()
+            }
+        };
+
+        let header_row = widget::row::with_children(vec![
+            widget::tooltip(
+                widget::text::title4(site_name)
+                    .width(Length::Fill)
+                    .wrapping(cosmic::iced::core::text::Wrapping::Glyph),
+                widget::container(widget::text(full_root)).padding(6),
+                widget::tooltip::Position::Bottom,
+            )
+            .into(),
+            widget::tooltip(
+                widget::button::icon(widget::icon::from_name("view-refresh-symbolic"))
+                    .on_press_maybe((!self.hugo_busy).then_some(Message::RefreshPosts)),
+                widget::container(widget::text("Refresh posts")).padding(6),
+                widget::tooltip::Position::Bottom,
+            )
+            .into(),
+            widget::tooltip(
+                widget::button::suggested("+")
+                    .on_press_maybe((!self.hugo_busy).then_some(Message::OpenNewPostDialog)),
+                widget::container(widget::text("New post (Ctrl+N)")).padding(6),
+                widget::tooltip::Position::Bottom,
+            )
+            .into(),
+        ])
+        .align_y(cosmic::iced::Alignment::Center)
+        .spacing(4);
+
+        let mut sidebar: Vec<Element<Message>> = vec![
+            header_row.into(),
+            widget::text_input("Search posts…", &self.hugo_query)
                 .on_input(Message::HugoQuery)
                 .into(),
             widget::row::with_children(vec![
-                widget::button::standard("All")
-                    .on_press(Message::HugoFilter(PostFilter::All))
-                    .into(),
-                widget::button::standard("Draft")
-                    .on_press(Message::HugoFilter(PostFilter::Drafts))
-                    .into(),
-                widget::button::standard("Published")
-                    .on_press(Message::HugoFilter(PostFilter::Published))
-                    .into(),
+                filter_btn("All", PostFilter::All),
+                filter_btn("Draft", PostFilter::Drafts),
+                filter_btn("Published", PostFilter::Published),
             ])
             .spacing(4)
             .into(),
-            widget::button::standard("Refresh")
-                .on_press_maybe((!self.hugo_busy).then_some(Message::RefreshPosts))
-                .into(),
-            widget::text_input("new-post-slug", &self.hugo_slug)
-                .on_input(Message::HugoSlug)
-                .into(),
-            widget::button::standard("New post")
-                .on_press_maybe((!self.hugo_busy).then_some(Message::NewPost))
-                .into(),
             widget::scrollable(items)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into(),
-            widget::scrollable(widget::text(&self.hugo_output))
-                .height(Length::Fixed(150.))
+        ];
+
+        if !self.hugo_output.trim().is_empty() {
+            sidebar.push(
+                widget::container(
+                    widget::column::with_children(vec![
+                        widget::row::with_children(vec![
+                            widget::text::caption("Output").width(Length::Fill).into(),
+                            widget::button::text("Dismiss")
+                                .on_press(Message::DismissHugoOutput)
+                                .into(),
+                        ])
+                        .align_y(cosmic::iced::Alignment::Center)
+                        .into(),
+                        widget::scrollable(widget::text::caption(&self.hugo_output))
+                            .height(Length::Fixed(110.))
+                            .width(Length::Fill)
+                            .into(),
+                    ])
+                    .spacing(4),
+                )
+                .padding(8)
+                .width(Length::Fill)
+                .class(cosmic::theme::Container::Card)
                 .into(),
-        ])
-        .spacing(8)
-        .padding(10)
-        .width(Length::Fixed(320.))
-        .height(Length::Fill)
-        .into()
+            );
+        }
+
+        widget::column::with_children(sidebar)
+            .spacing(8)
+            .padding(10)
+            .width(Length::Fixed(300.))
+            .height(Length::Fill)
+            .into()
+    }
+}
+
+fn format_post_date(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 10
+        && trimmed.as_bytes()[4] == b'-'
+        && trimmed.as_bytes()[7] == b'-'
+        && !trimmed.starts_with("0001-")
+    {
+        trimmed[..10].to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 

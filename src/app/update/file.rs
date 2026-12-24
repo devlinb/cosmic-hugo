@@ -2,18 +2,12 @@
 
 use crate::app::core::editor::{EditorScrollState, EditorSearchState, EditorState};
 use crate::app::core::history::HistoryState;
-use crate::app::core::preview::MarkdownPreview;
-use crate::app::core::project::canonical;
+use crate::app::core::utils::files::canonical;
 use crate::app::core::utils::{self, CedillaToast};
-use crate::app::{
-    AppModel, Message, PreviewState, State, editor_scrollable_id, preview_scrollable_id,
-};
-use crate::app::{DiscardChangesAction, create_default_panes};
-use crate::config::{BoolState, ShowState};
+use crate::app::{AppModel, DiscardChangesAction, Message, State, editor_scrollable_id};
+use crate::config::BoolState;
 use cosmic::iced::widget::scrollable::scroll_to;
 use cosmic::prelude::*;
-use frostmark::MarkState;
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use widgets::text_editor;
@@ -72,13 +66,6 @@ impl AppModel {
                 }
             }
         }
-        let panes = create_default_panes();
-
-        let preview_state = match self.config.last_preview_showstate {
-            ShowState::Show => PreviewState::Shown,
-            ShowState::Hide => PreviewState::Hidden,
-        };
-
         let path = open_with_file.or_else(|| match self.config.open_last_file {
             BoolState::Yes => self.config.last_open_file.clone(),
             BoolState::No => None,
@@ -87,12 +74,7 @@ impl AppModel {
         if let Some(p) = path
             && p.exists()
         {
-            // store parent directory of selected file
-            self.selected_nav_path = p.parent().map(|p| p.to_path_buf());
-
-            return self.open_file_task(p).chain(Task::done(cosmic::action::app(
-                Message::SetPreviewState(preview_state),
-            )));
+            return self.open_file_task(p);
         }
 
         self.load_generation = self.load_generation.wrapping_add(1);
@@ -106,17 +88,7 @@ impl AppModel {
                 history: HistoryState::default(),
                 scroll: EditorScrollState::default(),
                 search: EditorSearchState::default(),
-                ignore_next_external_change: false,
             },
-            preview: MarkdownPreview {
-                enabled: self.hugo_root.is_none(),
-                markstate: MarkState::with_html_and_markdown(""),
-                images: HashMap::new(),
-                svgs: HashMap::new(),
-                images_in_progress: HashSet::new(),
-            },
-            panes,
-            preview_state,
         };
         Task::none()
     }
@@ -131,8 +103,6 @@ impl AppModel {
                 );
             }
         }
-        let panes = get_previous_pane_state(self);
-        let preview_state = get_previous_preview_state(self);
 
         self.load_generation = self.load_generation.wrapping_add(1);
         self.document_generation = self.document_generation.wrapping_add(1);
@@ -144,136 +114,15 @@ impl AppModel {
                 saved_content: String::new(),
                 history: HistoryState::default(),
                 scroll: EditorScrollState {
-                    // the scroll-to-top resets we're about to fire
                     expected_editor_y: Some(0.0),
-                    expected_preview_y: Some(0.0),
                     ..EditorScrollState::default()
                 },
                 search: EditorSearchState::default(),
-                ignore_next_external_change: false,
             },
-            preview: MarkdownPreview {
-                enabled: self.hugo_root.is_none(),
-                markstate: MarkState::with_html_and_markdown(""),
-                images: HashMap::new(),
-                svgs: HashMap::new(),
-                images_in_progress: HashSet::new(),
-            },
-            panes,
-            preview_state,
         };
 
-        // nothing is open anymore, clear the navbar highlight
-        self.sync_nav_selection();
-
-        Task::batch([
-            scroll_to(editor_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                .map(cosmic::action::app),
-            scroll_to(preview_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                .map(cosmic::action::app),
-        ])
-    }
-
-    pub fn handle_new_vault_file(&mut self, file_name: String) -> Task<cosmic::Action<Message>> {
-        let dir = self.selected_directory();
-
-        // find a name that doesn't already exist
-        let file_path = {
-            let base = dir.join(format!("{}.md", file_name));
-            if !base.exists() {
-                base
-            } else {
-                let mut i = 1;
-                loop {
-                    let candidate = dir.join(format!("{}-{}.md", file_name, i));
-                    if !candidate.exists() {
-                        break candidate;
-                    }
-                    i += 1;
-                }
-            }
-        };
-
-        // create the file on disk
-        if let Err(e) = std::fs::write(&file_path, "") {
-            return self.handle_add_toast(CedillaToast::new(e));
-        }
-
-        let panes = get_previous_pane_state(self);
-        let preview_state = get_previous_preview_state(self);
-
-        self.document_generation = self.document_generation.wrapping_add(1);
-        self.state = State::Ready {
-            editor: EditorState {
-                path: Some(file_path.clone()),
-                content: text_editor::Content::new(),
-                is_dirty: false,
-                saved_content: String::new(),
-                history: HistoryState::default(),
-                scroll: EditorScrollState {
-                    // the scroll-to-top resets we're about to fire
-                    expected_editor_y: Some(0.0),
-                    expected_preview_y: Some(0.0),
-                    ..EditorScrollState::default()
-                },
-                search: EditorSearchState::default(),
-                ignore_next_external_change: false,
-            },
-            preview: MarkdownPreview {
-                enabled: self.hugo_root.is_none(),
-                markstate: MarkState::with_html_and_markdown(""),
-                images: HashMap::new(),
-                svgs: HashMap::new(),
-                images_in_progress: HashSet::new(),
-            },
-            panes,
-            preview_state,
-        };
-
-        // show the new file in the navbar and highlight it
-        self.reveal_in_nav(&file_path);
-        self.rebuild_nav();
-
-        Task::batch([
-            scroll_to(editor_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                .map(cosmic::action::app),
-            scroll_to(preview_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                .map(cosmic::action::app),
-        ])
-    }
-
-    pub fn handle_new_vault_folder(
-        &mut self,
-        folder_name: String,
-    ) -> Task<cosmic::Action<Message>> {
-        let dir = self.selected_directory();
-
-        let folder_path = {
-            let base = dir.join(&folder_name);
-            if !base.exists() {
-                base
-            } else {
-                let mut i = 1;
-                loop {
-                    let candidate = dir.join(format!("{}-{}", folder_name, i));
-                    if !candidate.exists() {
-                        break candidate;
-                    }
-                    i += 1;
-                }
-            }
-        };
-
-        // create the folder on disk
-        if let Err(e) = std::fs::create_dir(&folder_path) {
-            return self.handle_add_toast(CedillaToast::new(e));
-        }
-
-        // show the new folder in the navbar
-        self.reveal_in_nav(&folder_path);
-        self.rebuild_nav();
-
-        Task::none()
+        scroll_to(editor_scrollable_id(), crate::app::utils::scroll::abs(0.0))
+            .map(cosmic::action::app)
     }
 
     pub fn handle_save_file(&mut self) -> Task<cosmic::Action<Message>> {
@@ -296,7 +145,11 @@ impl AppModel {
         let snapshot = content.clone();
         let generation = self.document_generation;
         let path = editor.path.clone();
-        let vault_path = self.config.vault_path.clone();
+        let start_dir = self
+            .hugo_root
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         self.save_in_flight = true;
         self.saving_content = Some(snapshot.clone());
         Task::perform(
@@ -315,7 +168,7 @@ impl AppModel {
                         }
                         Some(utils::files::save_file(path, content).await)
                     }
-                    None => match utils::files::open_markdown_file_saver(vault_path).await {
+                    None => match utils::files::open_markdown_file_saver(start_dir).await {
                         Some(path) => Some(utils::files::save_file(path.into(), content).await),
                         None => None,
                     },
@@ -351,25 +204,6 @@ impl AppModel {
                     }
                 }
 
-                // store parent directory of selected file in nav_path only if path is inside vault
-                let vault_path = canonical(&self.config.vault_path());
-                if path.starts_with(&vault_path) {
-                    self.selected_nav_path = path.parent().map(|p| p.to_path_buf());
-                }
-
-                // expand the folders down to the file (no-op outside the vault)
-                self.reveal_in_nav(&path);
-
-                let panes = get_previous_pane_state(self);
-                let preview_state = get_previous_preview_state(self);
-
-                let markstate = MarkState::with_html_and_markdown(if self.hugo_root.is_some() {
-                    ""
-                } else {
-                    content.as_ref()
-                });
-                let images_in_progress = HashSet::new();
-
                 self.document_generation = self.document_generation.wrapping_add(1);
                 self.state = State::Ready {
                     editor: EditorState {
@@ -379,50 +213,15 @@ impl AppModel {
                         saved_content: content.to_string(),
                         history: HistoryState::new_with_content(content.to_string()),
                         scroll: EditorScrollState {
-                            // the scroll-to-top resets we're about to fire
                             expected_editor_y: Some(0.0),
-                            expected_preview_y: Some(0.0),
                             ..EditorScrollState::default()
                         },
                         search: EditorSearchState::default(),
-                        ignore_next_external_change: false,
                     },
-                    preview: MarkdownPreview {
-                        enabled: self.hugo_root.is_none(),
-                        markstate,
-                        images: HashMap::new(),
-                        svgs: HashMap::new(),
-                        images_in_progress,
-                    },
-                    panes,
-                    preview_state,
                 };
 
-                let reset_editor =
-                    scroll_to(editor_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                        .map(cosmic::action::app);
-
-                let reset_preview =
-                    scroll_to(preview_scrollable_id(), crate::app::utils::scroll::abs(0.0))
-                        .map(cosmic::action::app);
-
-                // highlight the opened file
-                self.rebuild_nav();
-
-                if let State::Ready {
-                    editor, preview, ..
-                } = &mut self.state
-                {
-                    return utils::images::download_images(
-                        &mut preview.markstate,
-                        &mut preview.images_in_progress,
-                        &editor.path,
-                    )
-                    .chain(reset_editor)
-                    .chain(reset_preview);
-                }
-
-                Task::none()
+                scroll_to(editor_scrollable_id(), crate::app::utils::scroll::abs(0.0))
+                    .map(cosmic::action::app)
             }
             Err(e) => {
                 self.pending_open = None;
@@ -456,7 +255,6 @@ impl AppModel {
                         ));
                     }
                 }
-                self.rebuild_nav();
                 if let Some(action) = self.pending_after_save.take() {
                     return self.handle_discard_changes(action);
                 }
@@ -509,6 +307,10 @@ impl AppModel {
             DiscardChangesAction::BuildSite => {
                 self.revert_discarded_edits();
                 self.start_hugo_build()
+            }
+            DiscardChangesAction::PublishSite => {
+                self.revert_discarded_edits();
+                self.start_publish_flow()
             }
             DiscardChangesAction::CreatePost(slug) => {
                 self.revert_discarded_edits();
@@ -583,24 +385,4 @@ impl AppModel {
         }
         Task::none()
     }
-}
-
-/// Returns the previous state of the panes if available, default if not
-fn get_previous_pane_state(
-    app_model: &AppModel,
-) -> cosmic::widget::pane_grid::State<crate::app::PaneContent> {
-    let State::Ready { panes, .. } = &app_model.state else {
-        return create_default_panes();
-    };
-
-    panes.clone()
-}
-
-/// Returns the previous state of the preview if available, default if not
-fn get_previous_preview_state(app_model: &AppModel) -> PreviewState {
-    let State::Ready { preview_state, .. } = &app_model.state else {
-        return PreviewState::Shown;
-    };
-
-    preview_state.clone()
 }

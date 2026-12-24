@@ -2,10 +2,14 @@
 
 use std::{collections::VecDeque, path::PathBuf};
 
-use cosmic::{Element, Task, iced::Alignment, theme, widget};
+use cosmic::{Element, Task, theme, widget};
 
 use crate::{
-    app::{DiscardChangesAction, Message},
+    app::{
+        ContextPage, DiscardChangesAction, Message,
+        core::publish::{PUBLISH_CONFIG_FILE, PublishMode},
+        update::publish::{PublishConfirmState, PublishSetupState},
+    },
     fl,
 };
 
@@ -13,20 +17,19 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DialogPage {
     RecoverUnsaved,
-    /// Dialog for creating a new file on the vault
-    NewVaultFile(String),
-    /// Dialog for creating a new folder on the vault
-    NewVaultFolder(String),
-    /// Delete the currently selected folder/file
-    DeleteNode(PathBuf),
-    /// Rename the currently selected folder/file
-    RenameNode(PathBuf, String),
-    /// Move the given path to a selected folder: first = what to move, second = selected target folder (None if none chosen yet)
-    MoveNode(PathBuf, Option<PathBuf>),
     /// Dialog for when closing a file with pending changes
     ConfirmCloseFile(DiscardChangesAction),
     /// Open file was modified externally
     ExternalFileModified(PathBuf),
+    /// Modal dialog for creating a new Hugo post
+    NewHugoPost {
+        slug: String,
+        error: Option<String>,
+    },
+    /// Guided first-time publish setup when a Git repo / deploy config / script is detected
+    SetupPublish(PublishSetupState),
+    /// Preflight confirmation dialog before running Publish
+    ConfirmPublish(PublishConfirmState),
 }
 
 impl DialogPage {
@@ -40,147 +43,6 @@ impl DialogPage {
                 .primary_action(widget::button::suggested("Restore to editor").on_press(Message::RestoreRecovery))
                 .secondary_action(widget::button::destructive("Discard recovery").on_press(Message::DiscardRecovery))
                 .control(widget::text("An unsaved document was found. Restoring opens it in the editor; it does not overwrite the file on disk.")),
-            DialogPage::NewVaultFile(file_name) => widget::dialog()
-                .title(fl!("new-vault-file"))
-                .primary_action(
-                    widget::button::suggested(fl!("create"))
-                        .on_press(Message::DialogAction(DialogAction::DialogComplete)),
-                )
-                .secondary_action(
-                    widget::button::standard(fl!("cancel"))
-                        .on_press(Message::DialogAction(DialogAction::DialogCancel)),
-                )
-                .control(
-                    widget::column::with_children(vec![
-                        widget::text::body(fl!("file-name")).into(),
-                        widget::text_input("", file_name.as_str())
-                            .id(dialog_state.dialog_text_input.clone())
-                            .on_input(move |name| {
-                                Message::DialogAction(DialogAction::DialogUpdate(
-                                    DialogPage::NewVaultFile(name),
-                                ))
-                            })
-                            .on_submit(|_x| Message::DialogAction(DialogAction::DialogComplete))
-                            .into(),
-                    ])
-                    .spacing(spacing.space_xxs),
-                ),
-            DialogPage::NewVaultFolder(folder_name) => widget::dialog()
-                .title(fl!("new-folder"))
-                .primary_action(
-                    widget::button::suggested(fl!("create"))
-                        .on_press(Message::DialogAction(DialogAction::DialogComplete)),
-                )
-                .secondary_action(
-                    widget::button::standard(fl!("cancel"))
-                        .on_press(Message::DialogAction(DialogAction::DialogCancel)),
-                )
-                .control(
-                    widget::column::with_children(vec![
-                        widget::text::body(fl!("folder-name")).into(),
-                        widget::text_input("", folder_name.as_str())
-                            .id(dialog_state.dialog_text_input.clone())
-                            .on_input(move |name| {
-                                Message::DialogAction(DialogAction::DialogUpdate(
-                                    DialogPage::NewVaultFolder(name),
-                                ))
-                            })
-                            .on_submit(|_x| Message::DialogAction(DialogAction::DialogComplete))
-                            .into(),
-                    ])
-                    .spacing(spacing.space_xxs),
-                ),
-            DialogPage::DeleteNode(_entity) => widget::dialog()
-                .title(fl!("delete-node"))
-                .primary_action(
-                    widget::button::suggested(fl!("delete"))
-                        .on_press(Message::DialogAction(DialogAction::DialogComplete)),
-                )
-                .secondary_action(
-                    widget::button::standard(fl!("cancel"))
-                        .on_press(Message::DialogAction(DialogAction::DialogCancel)),
-                )
-                .control(
-                    widget::column::with_children(vec![
-                        widget::text::body(fl!("delete-confirmation")).into(),
-                    ])
-                    .spacing(spacing.space_xxs),
-                ),
-            DialogPage::RenameNode(node_path, new_name) => widget::dialog()
-                .title(fl!("rename"))
-                .primary_action(
-                    widget::button::suggested(fl!("rename"))
-                        .on_press(Message::DialogAction(DialogAction::DialogComplete)),
-                )
-                .secondary_action(
-                    widget::button::standard(fl!("cancel"))
-                        .on_press(Message::DialogAction(DialogAction::DialogCancel)),
-                )
-                .control(
-                    widget::column::with_children(vec![
-                        widget::text::body(fl!("name")).into(),
-                        widget::text_input("", new_name.as_str())
-                            .id(dialog_state.dialog_text_input.clone())
-                            .on_input(move |name| {
-                                Message::DialogAction(DialogAction::DialogUpdate(
-                                    DialogPage::RenameNode(node_path.clone(), name),
-                                ))
-                            })
-                            .on_submit(|_x| Message::DialogAction(DialogAction::DialogComplete))
-                            .into(),
-                    ])
-                    .spacing(spacing.space_xxs),
-                ),
-            DialogPage::MoveNode(source_path, selected_target) => {
-                let folder_list = widget::column::with_children(
-                    dialog_state
-                        .available_folders
-                        .iter()
-                        .map(|(path, name, indent)| {
-                            let is_selected = selected_target.as_ref() == Some(path);
-                            let indent_padding = (*indent as f32) * 32.0;
-
-                            widget::button::custom(
-                                widget::row::with_children(vec![
-                                    widget::space::horizontal().width(indent_padding).into(),
-                                    widget::icon::from_name("folder-symbolic").size(16).into(),
-                                    widget::text::body(name.clone()).into(),
-                                ])
-                                .align_y(Alignment::Center)
-                                .spacing(spacing.space_xxs),
-                            )
-                            .on_press(Message::DialogAction(DialogAction::DialogUpdate(
-                                DialogPage::MoveNode(source_path.clone(), Some(path.clone())),
-                            )))
-                            .class(if is_selected {
-                                theme::Button::Suggested
-                            } else {
-                                theme::Button::MenuItem
-                            })
-                            .width(cosmic::iced::Length::Fill)
-                            .into()
-                        })
-                        .collect::<Vec<Element<Message>>>(),
-                )
-                .spacing(spacing.space_xxxs);
-
-                widget::dialog()
-                    .title(fl!("move-to"))
-                    .primary_action(
-                        widget::button::suggested(fl!("move")).on_press_maybe(
-                            selected_target
-                                .as_ref()
-                                .map(|_| Message::DialogAction(DialogAction::DialogComplete)),
-                        ),
-                    )
-                    .secondary_action(
-                        widget::button::standard(fl!("cancel"))
-                            .on_press(Message::DialogAction(DialogAction::DialogCancel)),
-                    )
-                    .control(
-                        widget::scrollable(folder_list).height(cosmic::iced::Length::Fixed(300.0)),
-                    )
-            }
             DialogPage::ConfirmCloseFile(action) => widget::dialog()
                 .title(fl!("save-changes-closing"))
                 .primary_action(
@@ -226,6 +88,213 @@ impl DialogPage {
                         .spacing(spacing.space_xxs),
                     )
             }
+            DialogPage::NewHugoPost { slug, error } => {
+                let mut controls: Vec<Element<Message>> = vec![
+                    widget::text::caption("Creates content/posts/<slug>/index.md via Hugo.")
+                        .into(),
+                    widget::text_input("my-new-post", slug.as_str())
+                        .id(dialog_state.dialog_text_input.clone())
+                        .on_input(|next_slug| {
+                            Message::DialogAction(DialogAction::DialogUpdate(
+                                DialogPage::NewHugoPost {
+                                    slug: next_slug,
+                                    error: None,
+                                },
+                            ))
+                        })
+                        .on_submit(|_| Message::DialogAction(DialogAction::DialogComplete))
+                        .into(),
+                ];
+                if let Some(err) = error {
+                    controls.push(widget::text::caption(err.as_str()).into());
+                }
+                widget::dialog()
+                    .title("New Post")
+                    .primary_action(
+                        widget::button::suggested("Create")
+                            .on_press(Message::DialogAction(DialogAction::DialogComplete)),
+                    )
+                    .secondary_action(
+                        widget::button::standard(fl!("cancel"))
+                            .on_press(Message::DialogAction(DialogAction::DialogCancel)),
+                    )
+                    .control(widget::column::with_children(controls).spacing(spacing.space_xxs))
+            }
+            DialogPage::SetupPublish(setup) => {
+                let mut controls: Vec<Element<Message>> = Vec::new();
+                let intro = match setup.config.mode {
+                    PublishMode::Git => {
+                        if setup.detection.has_ci_build {
+                            "This Hugo project is a Git repository with CI build files detected. Configure Publish to commit and push source changes?"
+                        } else {
+                            "This Hugo project is a Git repository. Configure Publish to commit and push your changes?"
+                        }
+                    }
+                    PublishMode::HugoDeploy => {
+                        "A [deployment] section was found in hugo.toml. Configure Publish to build and run `hugo deploy`?"
+                    }
+                    PublishMode::CustomCommand => {
+                        "A publish script was detected in this project. Configure Publish to run it?"
+                    }
+                    PublishMode::None => "Configure how Publish should deploy this Hugo site.",
+                };
+                controls.push(widget::text::body(intro).into());
+                controls.push(
+                    widget::text::caption(format!(
+                        "Settings are saved to {PUBLISH_CONFIG_FILE} in the project root (commit it to share, or add it to .gitignore)."
+                    ))
+                    .into(),
+                );
+
+                if setup.config.mode == PublishMode::Git {
+                    let setup_clone = setup.clone();
+                    controls.push(
+                        widget::checkbox(setup.config.git_push_built_files)
+                            .label("Build site and push generated files (public/)")
+                            .on_toggle(move |checked| {
+                            let mut next = setup_clone.clone();
+                            next.config.git_push_built_files = checked;
+                            next.config.run_hugo_build = checked;
+                            Message::DialogAction(DialogAction::DialogUpdate(
+                                DialogPage::SetupPublish(next),
+                            ))
+                        })
+                        .into(),
+                    );
+                } else if setup.config.mode == PublishMode::CustomCommand {
+                    controls.push(
+                        widget::text::caption(format!("Command: {}", setup.config.command)).into(),
+                    );
+                }
+
+                widget::dialog()
+                    .title("Set up Publish workflow")
+                    .primary_action(
+                        widget::button::suggested("Configure & Publish")
+                            .on_press(Message::DialogAction(DialogAction::DialogComplete)),
+                    )
+                    .secondary_action(
+                        widget::button::standard("Open Settings")
+                            .on_press(Message::DialogAction(DialogAction::OpenPublishSettings)),
+                    )
+                    .tertiary_action(
+                        widget::button::text(fl!("cancel"))
+                            .on_press(Message::DialogAction(DialogAction::DialogCancel)),
+                    )
+                    .control(
+                        widget::column::with_children(controls).spacing(spacing.space_xs),
+                    )
+            }
+            DialogPage::ConfirmPublish(confirm) => {
+                let mut controls: Vec<Element<Message>> = Vec::new();
+
+                if confirm.current_post_is_draft {
+                    controls.push(
+                        widget::text::body(
+                            "Heads up: the currently open post is still marked draft = true and will not appear in production builds.",
+                        )
+                        .into(),
+                    );
+                }
+
+                if confirm.config.mode == PublishMode::Git {
+                    let confirm_for_msg = confirm.clone();
+                    controls.push(widget::text::body("Commit message").into());
+                    controls.push(
+                        widget::text_input("Publish site updates", confirm.commit_message.as_str())
+                            .id(dialog_state.dialog_text_input.clone())
+                            .on_input(move |msg| {
+                                let mut next = confirm_for_msg.clone();
+                                next.commit_message = msg;
+                                Message::DialogAction(DialogAction::DialogUpdate(
+                                    DialogPage::ConfirmPublish(next),
+                                ))
+                            })
+                            .on_submit(|_| Message::DialogAction(DialogAction::DialogComplete))
+                            .into(),
+                    );
+
+                    if confirm.config.git_push_built_files {
+                        controls.push(
+                            widget::text::caption(
+                                "Hugo will run before staging, and generated files in public/ will be included.",
+                            )
+                            .into(),
+                        );
+                    }
+
+                    if confirm.git_files.is_empty() {
+                        controls.push(
+                            widget::text::caption(
+                                "Working tree has no uncommitted changes; Publish will push existing commits.",
+                            )
+                            .into(),
+                        );
+                    } else {
+                        controls.push(
+                            widget::text::caption(
+                                "Files to include in this commit (uncheck any extra files to skip):",
+                            )
+                            .into(),
+                        );
+                        let file_rows: Vec<Element<Message>> = confirm
+                            .git_files
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, entry)| {
+                                let confirm_for_toggle = confirm.clone();
+                                let label = format!("[{}] {}", entry.status.trim(), entry.path);
+                                widget::checkbox(entry.selected)
+                                    .label(label)
+                                    .on_toggle(move |checked| {
+                                        let mut next = confirm_for_toggle.clone();
+                                        if let Some(item) = next.git_files.get_mut(idx) {
+                                            item.selected = checked;
+                                        }
+                                        Message::DialogAction(DialogAction::DialogUpdate(
+                                            DialogPage::ConfirmPublish(next),
+                                        ))
+                                    })
+                                    .into()
+                            })
+                            .collect();
+                        controls.push(
+                            widget::scrollable(
+                                widget::column::with_children(file_rows)
+                                    .spacing(spacing.space_xxxs),
+                            )
+                            .height(cosmic::iced::Length::Fixed(160.0))
+                            .into(),
+                        );
+                    }
+                } else {
+                    controls.push(
+                        widget::text::caption(format!(
+                            "Working directory: {}",
+                            confirm.project_root.display()
+                        ))
+                        .into(),
+                    );
+                    controls.push(widget::text::body("Steps to run:").into());
+                    for (idx, step) in confirm.config.summary_steps().into_iter().enumerate() {
+                        controls.push(widget::text::caption(format!("{}. {step}", idx + 1)).into());
+                    }
+                }
+
+                widget::dialog()
+                    .title("Publish Hugo Site")
+                    .primary_action(
+                        widget::button::suggested("Publish")
+                            .on_press(Message::DialogAction(DialogAction::DialogComplete)),
+                    )
+                    .secondary_action(
+                        widget::button::standard(fl!("cancel"))
+                            .on_press(Message::DialogAction(DialogAction::DialogCancel)),
+                    )
+                    .control(
+                        widget::column::with_children(controls).spacing(spacing.space_xs),
+                    )
+            }
         };
 
         Some(dialog.into())
@@ -237,16 +306,6 @@ impl DialogPage {
 pub enum DialogAction {
     /// File has been modified externally and user want's to keep it's version of the file
     KeepMyFile,
-    /// Asks to open the [`DialogPage`] for creating a new vault file
-    OpenNewVaultFileDialog,
-    /// Asks to open the [`DialogPage`] for creating a new vault folder
-    OpenNewVaultFolderDialog,
-    /// Asks to open the [`DialogPage`] for deleting a vault folder/file
-    OpenDeleteNodeDialog(PathBuf),
-    /// Asks to open the [`DialogPage`] for renaming a vault folder/file
-    OpenRenameNodeDialog(PathBuf),
-    /// Asks to open the [`DialogPage`] for moving a node in the vault
-    OpenMoveNodeDialog(PathBuf),
     /// Asks to open the [`DialogPage`] for asking confirmation before closing a file
     OpenConfirmCloseFileDialog(DiscardChangesAction),
     /// Action after user confirms wants to discard changes on Save dialog
@@ -257,6 +316,10 @@ pub enum DialogAction {
     DialogCancel,
     /// Updates the value of the given [`DialogPage`]
     DialogUpdate(DialogPage),
+    /// Dismiss setup dialog and jump directly to Settings
+    OpenPublishSettings,
+    /// Open the modal dialog for creating a new Hugo post
+    OpenNewHugoPostDialog,
 }
 
 impl DialogAction {
@@ -271,58 +334,40 @@ impl DialogAction {
                 dialog_pages.pop_front();
                 Task::done(cosmic::action::app(Message::ForceSaveFile))
             }
-            DialogAction::OpenNewVaultFileDialog => {
-                dialog_pages.push_back(DialogPage::NewVaultFile(String::new()));
-                widget::text_input::focus(dialog_state.dialog_text_input.clone())
-            }
-            DialogAction::OpenNewVaultFolderDialog => {
-                dialog_pages.push_back(DialogPage::NewVaultFolder(String::new()));
-                widget::text_input::focus(dialog_state.dialog_text_input.clone())
-            }
             DialogAction::DialogComplete => {
                 if let Some(dialog_page) = dialog_pages.pop_front() {
                     match dialog_page {
                         DialogPage::RecoverUnsaved => {
                             return Task::done(cosmic::action::app(Message::RestoreRecovery));
                         }
-                        DialogPage::NewVaultFile(file_name) => {
-                            if !file_name.is_empty() {
-                                return Task::done(cosmic::action::app(Message::NewVaultFile(
-                                    file_name,
-                                )));
-                            }
-                        }
-                        DialogPage::NewVaultFolder(folder_name) => {
-                            if !folder_name.is_empty() {
-                                return Task::done(cosmic::action::app(Message::NewVaultFolder(
-                                    folder_name,
-                                )));
-                            }
-                        }
-                        DialogPage::DeleteNode(entity) => {
-                            return Task::done(cosmic::action::app(Message::DeleteNode(entity)));
-                        }
-                        DialogPage::RenameNode(entity, new_name) => {
-                            if !new_name.is_empty() {
-                                return Task::done(cosmic::action::app(Message::RenameNode(
-                                    entity, new_name,
-                                )));
-                            }
-                        }
-                        DialogPage::MoveNode(source_entity, Some(target_path)) => {
-                            return Task::done(cosmic::action::app(Message::MoveNode(
-                                source_entity,
-                                target_path,
-                            )));
-                        }
-                        DialogPage::MoveNode(_, None) => {}
                         DialogPage::ConfirmCloseFile(action) => {
                             return Task::done(cosmic::action::app(Message::SaveThen(action)));
                         }
-
                         DialogPage::ExternalFileModified(path) => {
                             return Task::done(cosmic::action::app(Message::DiscardChanges(
                                 DiscardChangesAction::OpenFile(path.clone()),
+                            )));
+                        }
+                        DialogPage::NewHugoPost { slug, .. } => {
+                            if let Err(err) = crate::app::core::hugo::validate_slug(&slug) {
+                                dialog_pages.push_front(DialogPage::NewHugoPost {
+                                    slug,
+                                    error: Some(err),
+                                });
+                                return widget::text_input::focus(
+                                    dialog_state.dialog_text_input.clone(),
+                                );
+                            }
+                            return Task::done(cosmic::action::app(Message::CreatePost(slug)));
+                        }
+                        DialogPage::SetupPublish(setup) => {
+                            return Task::done(cosmic::action::app(Message::PublishSetupConfirm(
+                                setup.config,
+                            )));
+                        }
+                        DialogPage::ConfirmPublish(confirm) => {
+                            return Task::done(cosmic::action::app(Message::PublishExecute(
+                                confirm,
                             )));
                         }
                     }
@@ -338,24 +383,27 @@ impl DialogAction {
                 Task::none()
             }
             DialogAction::DialogUpdate(dialog_page) => {
-                dialog_pages[0] = dialog_page;
+                if !dialog_pages.is_empty() {
+                    dialog_pages[0] = dialog_page;
+                }
                 Task::none()
             }
-            DialogAction::OpenDeleteNodeDialog(entity) => {
-                dialog_pages.push_back(DialogPage::DeleteNode(entity));
-                Task::none()
-            }
-            DialogAction::OpenRenameNodeDialog(entity) => {
-                dialog_pages.push_back(DialogPage::RenameNode(entity, String::new()));
-                widget::text_input::focus(dialog_state.dialog_text_input.clone())
-            }
-            DialogAction::OpenMoveNodeDialog(entity) => {
-                dialog_pages.push_back(DialogPage::MoveNode(entity, None));
-                Task::none()
+            DialogAction::OpenPublishSettings => {
+                dialog_pages.pop_front();
+                Task::done(cosmic::action::app(Message::ToggleContextPage(
+                    ContextPage::Settings,
+                )))
             }
             DialogAction::OpenConfirmCloseFileDialog(action) => {
                 dialog_pages.push_back(DialogPage::ConfirmCloseFile(action));
                 Task::none()
+            }
+            DialogAction::OpenNewHugoPostDialog => {
+                dialog_pages.push_back(DialogPage::NewHugoPost {
+                    slug: String::new(),
+                    error: None,
+                });
+                widget::text_input::focus(dialog_state.dialog_text_input.clone())
             }
         }
     }
@@ -365,15 +413,12 @@ impl DialogAction {
 pub struct DialogState {
     /// Input inside of the Dialog Pages of the Application
     pub dialog_text_input: widget::Id,
-    /// Available folders to move a node in
-    pub available_folders: Vec<(PathBuf, String, u16)>,
 }
 
 impl Default for DialogState {
     fn default() -> Self {
         Self {
             dialog_text_input: widget::Id::unique(),
-            available_folders: Vec::new(),
         }
     }
 }

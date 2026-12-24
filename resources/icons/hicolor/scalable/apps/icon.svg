@@ -1,46 +1,103 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<svg
-    width="128"
-    height="128"
-    viewBox="0 0 128 128"
-    xmlns="http://www.w3.org/2000/svg"
->
-
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#paperGrad)" />
-
-  <g transform="translate(67 57) scale(1.12)">
-    <path
-            d="M20 -20 A28 28 0 1 0 20 20 L10 10 A18 18 0 1 1 10 -10 Z"
-            fill="#000000"
-            opacity="0.15"
-            transform="translate(1.5 1.5)"
-        />
-    <path
-            d="M20 -20 A28 28 0 1 0 20 20 L10 10 A18 18 0 1 1 10 -10 Z"
-            fill="#2A2A2A"
-        />
-    <path
-            d="M-2 24 C-2 32 12 32 12 42 C12 50 -8 50 -12 38"
-            stroke="#2A2A2A"
-            stroke-width="6"
-            fill="none"
-            stroke-linecap="round"
-        />
-
-  </g>
-
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
   <defs>
-    <linearGradient
-            id="paperGrad"
-            x1="0"
-            y1="8"
-            x2="0"
-            y2="120"
-            gradientUnits="userSpaceOnUse"
-        >
-      <stop offset="0%" stop-color="#F9D46B" />
-      <stop offset="100%" stop-color="#E6AE2F" />
+    <!-- Deep space COSMIC tile background -->
+    <linearGradient id="bgGrad" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19233D"/>
+      <stop offset="52%" stop-color="#201E3F"/>
+      <stop offset="100%" stop-color="#2F1945"/>
+    </linearGradient>
+
+    <!-- Subtle nebula glows -->
+    <radialGradient id="nebulaTeal" cx="72" cy="68" r="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#49BAC8" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#49BAC8" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="nebulaPurple" cx="192" cy="192" r="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BE6DEE" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#BE6DEE" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle rim highlight -->
+    <linearGradient id="rimGrad" x1="128" y1="16" x2="128" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="40%" stop-color="#49BAC8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+
+    <!-- Orbital ring gradient -->
+    <linearGradient id="orbitGrad" x1="36" y1="176" x2="220" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#49BAC8"/>
+      <stop offset="52%" stop-color="#BE6DEE"/>
+      <stop offset="100%" stop-color="#FFAD00"/>
+    </linearGradient>
+
+    <!-- Primary H letter gradient (COSMIC ice cyan -> teal) -->
+    <linearGradient id="hGrad" x1="68" y1="56" x2="188" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A8F4FA"/>
+      <stop offset="48%" stop-color="#49BAC8"/>
+      <stop offset="100%" stop-color="#229FAD"/>
+    </linearGradient>
+
+    <!-- H crossbar cohesive teal-cyan gradient -->
+    <linearGradient id="crossbarGrad" x1="92" y1="114" x2="164" y2="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#49BAC8"/>
+      <stop offset="50%" stop-color="#6DD6E3"/>
+      <stop offset="100%" stop-color="#35A9B8"/>
+    </linearGradient>
+
+    <!-- Orbiting COSMIC amber planet -->
+    <linearGradient id="planetGrad" x1="199" y1="80" x2="221" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7E062"/>
+      <stop offset="100%" stop-color="#FFAD00"/>
     </linearGradient>
   </defs>
 
+  <!-- Subtle outer drop shadow -->
+  <rect x="16" y="21" width="224" height="224" rx="50" fill="#090B16" fill-opacity="0.32"/>
+
+  <!-- Tile body -->
+  <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#nebulaTeal)"/>
+  <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#nebulaPurple)"/>
+
+  <!-- Background stars -->
+  <circle cx="48" cy="70" r="2.5" fill="#E8F9FC" fill-opacity="0.8"/>
+  <circle cx="204" cy="188" r="2.6" fill="#E8F9FC" fill-opacity="0.7"/>
+  <circle cx="54" cy="196" r="2.2" fill="#9DF0F7" fill-opacity="0.65"/>
+  <circle cx="134" cy="45" r="2.4" fill="#F7E062" fill-opacity="0.8"/>
+  <!-- 4-point sparkle top-left -->
+  <path d="M62 38 L64.3 45.2 L71.5 47.5 L64.3 49.8 L62 57 L59.7 49.8 L52.5 47.5 L59.7 45.2 Z" fill="#F7E062" fill-opacity="0.92"/>
+
+  <!-- Back half of orbital ring (behind the H) -->
+  <g transform="rotate(-24 128 128)">
+    <path d="M 38 128 A 90 32 0 0 1 218 128" stroke="url(#orbitGrad)" stroke-width="7" stroke-linecap="round" stroke-opacity="0.52"/>
+  </g>
+
+  <!-- Soft shadow behind the H -->
+  <g fill="#080A14" fill-opacity="0.45">
+    <rect x="92" y="120" width="72" height="28" rx="8"/>
+    <rect x="66" y="66" width="34" height="136" rx="14"/>
+    <rect x="156" y="66" width="34" height="136" rx="14"/>
+  </g>
+
+  <!-- Bold geometric H -->
+  <rect x="92" y="114" width="72" height="28" rx="8" fill="url(#crossbarGrad)"/>
+  <rect x="66" y="60" width="34" height="136" rx="14" fill="url(#hGrad)"/>
+  <rect x="156" y="60" width="34" height="136" rx="14" fill="url(#hGrad)"/>
+  <!-- Subtle specular highlight on top of pillars -->
+  <rect x="71" y="64" width="24" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.28"/>
+  <rect x="161" y="64" width="24" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.28"/>
+
+  <!-- Front half of orbital ring (sweeping across lower H) -->
+  <g transform="rotate(-24 128 128)">
+    <path d="M 218 128 A 90 32 0 0 1 38 128" stroke="url(#orbitGrad)" stroke-width="8" stroke-linecap="round"/>
+  </g>
+
+  <!-- Orbiting COSMIC amber planet sitting cleanly on the ring -->
+  <circle cx="210" cy="91" r="10.5" fill="url(#planetGrad)"/>
+  <circle cx="206.8" cy="87.8" r="2.8" fill="#FFF8CC" fill-opacity="0.78"/>
+
+  <!-- Crisp inner rim -->
+  <rect x="17.5" y="17.5" width="221" height="221" rx="48.5" stroke="url(#rimGrad)" stroke-width="3"/>
 </svg>

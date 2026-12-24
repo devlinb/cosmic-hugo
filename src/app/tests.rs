@@ -41,25 +41,24 @@ impl Drop for TestDir {
     }
 }
 
-fn test_config(vault: &Path) -> CedillaConfig {
+fn test_config(_vault: &Path) -> CedillaConfig {
     CedillaConfig {
         app_theme: AppTheme::default(),
-        vault_path: vault.to_string_lossy().into_owned(),
         hugo_project: None,
         show_helper_header_bar: ShowState::default(),
         show_status_bar: ShowState::default(),
         last_navbar_showstate: ShowState::default(),
-        last_preview_showstate: ShowState::default(),
         open_last_file: BoolState::No,
         last_open_file: None,
-        scrollbar_sync: BoolState::default(),
-        gotenberg_url: String::new(),
         text_size: 16,
         light_highlighter_theme: CedillaHighlighterTheme::from(
             cosmic::iced::highlighter::Theme::InspiredGitHub,
         ),
         dark_highlighter_theme: CedillaHighlighterTheme::from(
             cosmic::iced::highlighter::Theme::Base16Ocean,
+        ),
+        linen_highlighter_theme: CedillaHighlighterTheme::from(
+            cosmic::iced::highlighter::Theme::InspiredGitHub,
         ),
         selected_font_family: None,
     }
@@ -449,10 +448,6 @@ fn startup_restores_persisted_project_and_its_last_article() {
     let generation = restarted.load_generation;
     drop(restarted.update(Message::OpenFile(generation, open_result(&file, "Article"))));
     assert_eq!(editor(&restarted).path, Some(file.canonicalize().unwrap()));
-    let State::Ready { preview, .. } = &restarted.state else {
-        unreachable!()
-    };
-    assert!(!preview.enabled);
 }
 
 #[test]

@@ -1,58 +1,48 @@
 # COSMIC Hugo
 
-COSMIC Hugo is an early-stage native Hugo blog editor built by extending
-[Cedilla](https://github.com/mariinkys/cedilla), a Rust and libcosmic Markdown
-editor. It is intended to open an existing Hugo project in place and edit its
-Markdown source files without importing the project into an application vault.
+A native COSMIC desktop Markdown editor for Hugo blogs.
 
-Browse and edit posts in COSMIC Hugo, create posts and build with the installed
-Hugo CLI through app buttons, and use an external terminal for Git.
-Browser reuses a preview responding on port 1313, or starts `hugo server --buildDrafts`
-and waits for readiness before opening the page. App-owned servers stop on project
-switch or app exit; externally started servers are left running. Preview shows saved
-files in your regular browser. Markdown remains the editable source.
+Opens an existing Hugo site folder in place without moving or importing your files. Browse, search, and filter posts, create posts through `hugo new content`, preview saved changes in your browser via `hugo server`, and publish via Git, `hugo deploy`, or a custom script.
 
-This checkout is under active development. The native binary has passed a short launch smoke check, but full editing and
-theme behavior still need manual evaluation on COSMIC. See [progress](docs/PROGRESS.md)
-for completed checks and remaining work.
+## Features
 
-## Build and run
+- Opens existing Hugo projects in place (`hugo.toml` + `content/posts`)
+- Searchable post list with All / Draft / Published filters
+- New post creation via `hugo new content`
+- Markdown source editing with syntax highlighting, formatting toolbar, atomic saves, and crash recovery
+- One-click browser preview (starts or reuses `hugo server --buildDrafts` on port 1313)
+- Configurable Publish workflow stored per-repo in `.cosmic-hugo.toml` (Git commit & push, `hugo deploy`, or custom script/command)
+- Follows COSMIC system Light/Dark themes plus a built-in low-contrast Linen theme
 
-The repository targets Rust 1.95.0. From the repository root:
+## Install (.deb)
+
+Build a `.deb` package on Pop!_OS / Ubuntu / Debian:
 
 ```sh
-cargo +1.95.0 build --locked
-cargo +1.95.0 run --locked --bin cosmic-hugo
+cargo +1.95.0 build --locked --release
+./scripts/build-deb.sh
+sudo apt install ./dist/cosmic-hugo_*.deb
 ```
 
-Use `cargo +1.95.0 test --workspace --locked` to run the workspace tests.
-`just build-release` builds a release binary. Packaging and installation have
-not yet been validated on a COSMIC desktop. Use the native Cargo build for now;
-the Flatpak scaffold does not yet bridge host Hugo or terminal executables.
+Or install locally for your user:
 
-## Hugo project safety
+```sh
+cargo +1.95.0 build --locked --release
+just prefix=~/.local install
+```
 
-Open a Hugo project by selecting its existing directory. The project stays at
-its current location; do not use Cedilla vault migration actions on it. Use a
-disposable copy for write experiments until editing, save recovery, and project
-switching have been checked on the target system. Recovery snapshots are stored
-privately under the application state directory. Edits are sampled every two
-seconds and writes are serialized; a crash may lose edits since the last snapshot. Restoring recovery
-loads the editor and never silently overwrites a newer disk file.
+Requires `hugo` (and `git` if using Git publish) installed on your `PATH`.
 
-## Attribution
+## Publish configuration
 
-COSMIC Hugo retains Cedilla's source editor and builds on the Cedilla project.
-The upstream repository is <https://github.com/mariinkys/cedilla>.
+Publish settings live in `.cosmic-hugo.toml` at your blog's root. Commit it to share settings across contributors, or add it to `.gitignore` to keep it local. Clicking **Publish** on an unconfigured repo offers auto-detection for Git repos, `[deployment]` in `hugo.toml`, and root deploy scripts.
 
-> "[Pop Icons](http://github.com/pop-os/icon-theme)" by [System76](http://system76.com/)
-> is licensed under [CC-SA-4.0](http://creativecommons.org/licenses/by-sa/4.0/).
+## License & Attribution
 
-> Markdown and HTML rendering uses work from [Mrmayman](https://github.com/Mrmayman)
-> with [Frostmark](https://github.com/Mrmayman/frostmark), adapted for libcosmic.
+COSMIC Hugo is a modified derivative of [Cedilla](https://github.com/mariinkys/cedilla) (modifications started 2026-11-07; see [docs/UPSTREAM.md](docs/UPSTREAM.md)).
 
-## Copyright and licensing
+- Original Cedilla code: Copyright 2026 © Alex Marín
+- COSMIC Hugo modifications: Copyright 2026 © Devlin & contributors
+- [Pop Icons](https://github.com/pop-os/icon-theme) by System76: [CC-SA-4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
-Copyright 2026 © Alex Marín. Cedilla-derived code is released under the terms
-of the [GPL-3.0](./LICENSE). Preserve upstream license notices and attribution
-when modifying or distributing this derivative.
+Released under the [GPL-3.0](./LICENSE).

@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0
 
-use std::{fmt::Display, path::PathBuf, sync::LazyLock};
+use std::{
+    fmt::Display,
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+};
 
 use cosmic::{
     Application,
     cosmic_config::{self, Config, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry},
+    cosmic_theme::{
+        CosmicPalette, LIGHT_PALETTE, ThemeBuilder,
+        palette::{Srgb, Srgba},
+    },
     theme,
 };
 use serde::{Deserialize, Serialize};
@@ -17,51 +25,38 @@ pub const CONFIG_VERSION: u64 = 1;
 #[version = 1]
 pub struct CedillaConfig {
     pub app_theme: AppTheme,
-    pub vault_path: String,
     pub hugo_project: Option<PathBuf>,
     pub show_helper_header_bar: ShowState,
     pub show_status_bar: ShowState,
     pub last_navbar_showstate: ShowState,
-    pub last_preview_showstate: ShowState,
     pub open_last_file: BoolState,
     pub last_open_file: Option<PathBuf>,
-    pub scrollbar_sync: BoolState,
-    pub gotenberg_url: String,
     pub text_size: i32,
     pub light_highlighter_theme: CedillaHighlighterTheme,
     pub dark_highlighter_theme: CedillaHighlighterTheme,
+    pub linen_highlighter_theme: CedillaHighlighterTheme,
     pub selected_font_family: Option<String>,
 }
 
 impl Default for CedillaConfig {
     fn default() -> Self {
-        let vault_path = dirs::data_dir()
-            .unwrap()
-            .join(crate::app::AppModel::APP_ID)
-            .join("vault");
-
-        if !vault_path.exists() {
-            std::fs::create_dir_all(&vault_path).expect("Failed to create vault directory");
-        }
-
         Self {
             app_theme: AppTheme::default(),
-            vault_path: vault_path.to_string_lossy().to_string(),
             hugo_project: None,
             show_helper_header_bar: ShowState::default(),
             show_status_bar: ShowState::default(),
             last_navbar_showstate: ShowState::default(),
-            last_preview_showstate: ShowState::default(),
             open_last_file: BoolState::default(),
             last_open_file: None,
-            scrollbar_sync: BoolState::default(),
-            gotenberg_url: String::new(),
             text_size: 16,
             light_highlighter_theme: CedillaHighlighterTheme::from(
                 cosmic::iced::highlighter::Theme::InspiredGitHub,
             ),
             dark_highlighter_theme: CedillaHighlighterTheme::from(
                 cosmic::iced::highlighter::Theme::Base16Ocean,
+            ),
+            linen_highlighter_theme: CedillaHighlighterTheme::from(
+                cosmic::iced::highlighter::Theme::InspiredGitHub,
             ),
             selected_font_family: None,
         }
@@ -84,22 +79,13 @@ impl CedillaConfig {
             None => CedillaConfig::default(),
         }
     }
-
-    /// Returns the current vault path
-    pub fn vault_path(&self) -> PathBuf {
-        PathBuf::from(&self.vault_path)
-    }
-
-    /// Returns true if the Gotenberg URL is not empty
-    pub fn is_gotenberg_configured(&self) -> bool {
-        !self.gotenberg_url.trim().is_empty()
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum AppTheme {
     Dark,
     Light,
+    Linen,
     #[default]
     System,
 }
@@ -107,8 +93,37 @@ pub enum AppTheme {
 impl AppTheme {
     pub fn theme(&self) -> theme::Theme {
         match self {
-            Self::Dark => theme::Theme::dark(),
-            Self::Light => theme::Theme::light(),
+            Self::Dark => theme::system_dark(),
+            Self::Light => theme::system_light(),
+            Self::Linen => {
+                // Warm, low-contrast linen paper palette: replace all neutral grays
+                // with warm cream/linen/sand/espresso tones so no cold gray appears.
+                let mut palette = LIGHT_PALETTE.clone().inner();
+                palette.name = "Linen".into();
+                palette.gray_1 = Srgba::new(0.953, 0.929, 0.882, 1.0); // #F3EDE1
+                palette.gray_2 = Srgba::new(0.918, 0.882, 0.820, 1.0); // #EAE1D1
+                palette.neutral_0 = Srgba::new(0.988, 0.976, 0.949, 1.0); // #FCF9F2
+                palette.neutral_1 = Srgba::new(0.973, 0.953, 0.910, 1.0); // #F8F3E8
+                palette.neutral_2 = Srgba::new(0.949, 0.922, 0.851, 1.0); // #F2EBD9
+                palette.neutral_3 = Srgba::new(0.910, 0.875, 0.800, 1.0); // #E8DFCC
+                palette.neutral_4 = Srgba::new(0.867, 0.824, 0.737, 1.0); // #DDD2BC
+                palette.neutral_5 = Srgba::new(0.788, 0.737, 0.643, 1.0); // #C9BCA4
+                palette.neutral_6 = Srgba::new(0.659, 0.608, 0.518, 1.0); // #A89B84
+                palette.neutral_7 = Srgba::new(0.529, 0.478, 0.400, 1.0); // #877A66
+                palette.neutral_8 = Srgba::new(0.400, 0.357, 0.298, 1.0); // #665B4C
+                palette.neutral_9 = Srgba::new(0.290, 0.255, 0.216, 1.0); // #4A4137
+                palette.neutral_10 = Srgba::new(0.227, 0.196, 0.165, 1.0); // #3A322A
+
+                let linen = ThemeBuilder::palette(CosmicPalette::Light(palette))
+                    .bg_color(Srgba::new(0.945, 0.918, 0.863, 1.0))
+                    .primary_container_bg(Srgba::new(0.922, 0.890, 0.827, 1.0))
+                    .neutral_tint(Srgb::new(0.56, 0.50, 0.42))
+                    .text_tint(Srgb::new(0.275, 0.239, 0.204))
+                    .accent(Srgb::new(0.580, 0.400, 0.220))
+                    .build();
+
+                theme::Theme::custom(Arc::new(linen))
+            }
             Self::System => theme::system_preference(),
         }
     }
@@ -241,18 +256,14 @@ pub enum ConfigInput {
     StatusBarShowState(ShowState),
     /// Update if the user wants to open last opened file or not
     OpenLastFile(BoolState),
-    /// Update if the user wants the editor and preview scrollbars to be in sync
-    ScrollbarSync(BoolState),
-    /// Update the current gotenberg client url
-    GotenbergUrlInput(String),
-    /// Save the new gotenberg url
-    GotenbergUrlSave,
-    /// Update the editor and preview text size
+    /// Update the editor text size
     UpdateTextSize(u16),
     /// Update the highlighter theme for light app themes
     UpdateLightHighlighterTheme(usize),
     /// Update the highlighter theme for dark app themes
     UpdateDarkHighlighterTheme(usize),
+    /// Update the highlighter theme for the built-in Linen theme
+    UpdateLinenHighlighterTheme(usize),
     /// Update the selected font for the preview and editor tabs
     UpdateFont(usize),
     /// Reset to the default font

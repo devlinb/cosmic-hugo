@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0
+
 use grep::matcher::{Match, Matcher};
 use grep::regex::RegexMatcherBuilder;
 use grep::searcher::{Searcher, sinks::UTF8};

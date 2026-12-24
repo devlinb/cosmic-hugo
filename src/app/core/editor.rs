@@ -1,11 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0
+
 use std::path::PathBuf;
 
 use cosmic::widget::text_editor::{Cursor, Position};
 use widgets::text_editor;
 
-use crate::app::core::{
-    history::HistoryState, preview::MarkdownPreview, utils::search::SearchMatch,
-};
+use crate::app::core::{history::HistoryState, utils::search::SearchMatch};
 
 pub struct EditorState {
     /// Current if/any file path
@@ -20,10 +20,8 @@ pub struct EditorState {
     pub history: HistoryState,
     /// Holds state about the scrollbars/scrolling of the editor
     pub scroll: EditorScrollState,
-    /// Holds the state of the search faetures of the editor
+    /// Holds the state of the search features of the editor
     pub search: EditorSearchState,
-    /// Helper field to not open the external changes dialog when we save a file, move, delete...
-    pub ignore_next_external_change: bool,
 }
 
 /// Allows us to correctly follow the cursor with the scrollbar
@@ -31,12 +29,8 @@ pub struct EditorState {
 pub struct EditorScrollState {
     /// Last viewport reported by the editor scrollable
     pub last_editor_viewport: Option<cosmic::iced::widget::scrollable::Viewport>,
-    /// Last viewport reported by the preview scrollable
-    pub last_preview_viewport: Option<cosmic::iced::widget::scrollable::Viewport>,
     /// Offset we asked the editor to scroll to, so its notification isn't mistaken for the user
     pub expected_editor_y: Option<f32>,
-    /// Offset we asked the preview to scroll to, so its notification isn't mistaken for the user
-    pub expected_preview_y: Option<f32>,
 }
 
 #[derive(Default)]
@@ -93,7 +87,7 @@ impl EditorState {
         history.history_index = history.history_snapshots.len();
     }
 
-    pub fn undo(&mut self, preview: &mut MarkdownPreview) {
+    pub fn undo(&mut self) {
         if self.history.history_index > 0 {
             let (line, col) = self
                 .history
@@ -109,7 +103,6 @@ impl EditorState {
                 .to_string();
 
             self.content.replace_text(&snapshot);
-            preview.update_content(&snapshot);
 
             self.is_dirty =
                 self.history.history_index != 0 || !self.history.history_base.trim().is_empty();
@@ -118,7 +111,7 @@ impl EditorState {
         }
     }
 
-    pub fn redo(&mut self, preview: &mut MarkdownPreview) {
+    pub fn redo(&mut self) {
         if self.history.history_index < self.history.history_snapshots.len() {
             let (line, col) = self
                 .history
@@ -134,7 +127,6 @@ impl EditorState {
                 .to_string();
 
             self.content.replace_text(&snapshot);
-            preview.update_content(&snapshot);
 
             self.restore_cursor(line, col);
         }
@@ -223,8 +215,7 @@ impl EditorState {
 #[cfg(test)]
 mod tests {
     use super::{EditorScrollState, EditorSearchState, EditorState};
-    use crate::app::core::{history::HistoryState, preview::MarkdownPreview};
-    use std::collections::{HashMap, HashSet};
+    use crate::app::core::history::HistoryState;
     use widgets::text_editor;
 
     const SOURCE_LF: &str = "+++\ntitle = \"A story about café ☕\" # keep this comment\ndate = 2026-11-07T09:30:00-08:00\ndraft = true\nunknown_field = { keep = [\"one\", \"two\"] }\n+++\n\nUnicode stays: naïve 東京 🪐.\n\n{{< note arg=\"a b\" >}}\n\n<div data-custom=\"yes\">raw HTML</div>\n\nA reference[^parents].\n\n[^parents]: First paragraph.\n\n    Second paragraph remains part of the footnote.";
@@ -238,17 +229,6 @@ mod tests {
             history: HistoryState::new_with_content(source.to_owned()),
             scroll: EditorScrollState::default(),
             search: EditorSearchState::default(),
-            ignore_next_external_change: false,
-        }
-    }
-
-    fn preview() -> MarkdownPreview {
-        MarkdownPreview {
-            enabled: false,
-            markstate: frostmark::MarkState::with_html_and_markdown(""),
-            images: HashMap::new(),
-            svgs: HashMap::new(),
-            images_in_progress: HashSet::new(),
         }
     }
 
@@ -296,7 +276,7 @@ mod tests {
         editor.push_history_text((0, 0), changed);
         assert!(editor.needs_confirmation());
 
-        editor.undo(&mut preview());
+        editor.undo();
 
         assert_eq!(editor.content.text().as_bytes(), SOURCE_LF.as_bytes());
         assert!(!editor.needs_confirmation());

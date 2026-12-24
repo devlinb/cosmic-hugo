@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0
+
 /// Holds the state of the File History.
 ///
 /// Stores full snapshots: Markdown notes are small, so a copy per step (capped at

@@ -3,24 +3,15 @@
 use crate::app::app_menu::MenuAction;
 use crate::app::context_page::ContextPage;
 use crate::app::core::utils;
-use crate::app::{AppModel, Message, PreviewState};
-use crate::app::{State, dialogs};
+use crate::app::{AppModel, Message, State, dialogs};
 use cosmic::prelude::*;
 
 impl AppModel {
     pub fn handle_menu_action(&mut self, action: MenuAction) -> Task<cosmic::Action<Message>> {
-        if self.hugo_root.is_some() {
-            match action {
-                MenuAction::TogglePreview | MenuAction::NewVaultFolder => return Task::none(),
-                MenuAction::NewFile | MenuAction::NewVaultFile => {
-                    return self.request_hugo_action(crate::app::DiscardChangesAction::CreatePost(
-                        self.hugo_slug.clone(),
-                    ));
-                }
-                _ => {}
-            }
+        if self.hugo_root.is_some() && matches!(action, MenuAction::NewFile) {
+            return self.handle_dialog_action(dialogs::DialogAction::OpenNewHugoPostDialog);
         }
-        let State::Ready { preview_state, .. } = &mut self.state else {
+        let State::Ready { .. } = &mut self.state else {
             return Task::none();
         };
 
@@ -45,20 +36,7 @@ impl AppModel {
                 )
             }
             MenuAction::NewFile => self.handle_new_file(),
-            MenuAction::NewVaultFile => {
-                self.handle_dialog_action(dialogs::DialogAction::OpenNewVaultFileDialog)
-            }
-            MenuAction::NewVaultFolder => {
-                self.handle_dialog_action(dialogs::DialogAction::OpenNewVaultFolderDialog)
-            }
             MenuAction::SaveFile => self.handle_save_file(),
-            MenuAction::TogglePreview => {
-                match preview_state {
-                    PreviewState::Hidden => *preview_state = PreviewState::Shown,
-                    PreviewState::Shown => *preview_state = PreviewState::Hidden,
-                }
-                Task::none()
-            }
             MenuAction::Undo => self.handle_undo(),
             MenuAction::Redo => self.handle_redo(),
             MenuAction::PasteImage => self.handle_paste_image(),

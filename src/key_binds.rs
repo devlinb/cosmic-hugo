@@ -25,9 +25,7 @@ pub fn key_binds() -> HashMap<KeyBind, MenuAction> {
         }};
     }
 
-    bind!([Ctrl], Key::Character("t".into()), NewVaultFile);
-    bind!([Ctrl], Key::Character("n".into()), NewVaultFolder);
-    bind!([Ctrl, Shift], Key::Character("t".into()), NewFile);
+    bind!([Ctrl], Key::Character("n".into()), NewFile);
     bind!([Ctrl], Key::Character("s".into()), SaveFile);
     bind!([Ctrl], Key::Character("o".into()), OpenFile);
 
@@ -38,8 +36,6 @@ pub fn key_binds() -> HashMap<KeyBind, MenuAction> {
 
     bind!([Ctrl], Key::Character(",".into()), Settings);
     bind!([Ctrl], Key::Character("i".into()), About);
-
-    bind!([Ctrl], Key::Character("h".into()), TogglePreview);
 
     bind!([], Key::Named(Escape), CloseCurrentDialog);
 

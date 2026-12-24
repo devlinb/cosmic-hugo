@@ -46,6 +46,10 @@ build-debug *args:
 # Compiles with release profile
 build-release *args: (build-debug '--release' args)
 
+# Builds a .deb package under dist/
+deb: build-release
+    ./scripts/build-deb.sh
+
 # Compiles release profile with vendored dependencies
 build-vendored *args: vendor-extract (build-release '--frozen --offline' args)
 

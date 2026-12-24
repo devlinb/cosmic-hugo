@@ -10,7 +10,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
     process::{Child, Command},
     sync::Mutex as AsyncMutex,
     task::JoinHandle,
@@ -56,12 +57,6 @@ impl PreviewServer {
         wait: Duration,
     ) -> Result<String, String> {
         let url = format!("http://127.0.0.1:{port}/");
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_millis(500))
-            .build()
-            .map_err(|error| error.to_string())?;
         // Serialize starts so repeated Browser clicks cannot spawn duplicate servers.
         let mut owned = self.owned.lock().await;
         if owned.as_ref().is_some_and(|server| server.root != root) {
@@ -79,7 +74,7 @@ impl PreviewServer {
                 }
             }
         }
-        if responding(&client, &url).await {
+        if responding(port).await {
             return Ok(url);
         }
         if owned.is_none() {
@@ -122,7 +117,7 @@ impl PreviewServer {
                     return Err(format!("Hugo preview exited ({status}).\n{output}"));
                 }
             }
-            if responding(&client, &url).await {
+            if responding(port).await {
                 return Ok(url);
             }
             if Instant::now() >= deadline {
@@ -150,12 +145,27 @@ impl PreviewServer {
     }
 }
 
-async fn responding(client: &reqwest::Client, url: &str) -> bool {
-    client
-        .get(url)
-        .send()
+async fn responding(port: u16) -> bool {
+    let probe = async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+        stream
+            .write_all(
+                format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .ok()?;
+        let mut buf = [0u8; 64];
+        let n = stream.read(&mut buf).await.ok()?;
+        let line = std::str::from_utf8(&buf[..n]).ok()?;
+        let status = line.split_whitespace().nth(1)?.parse::<u16>().ok()?;
+        Some(status < 500)
+    };
+    timeout(Duration::from_millis(500), probe)
         .await
-        .is_ok_and(|response| !response.status().is_server_error())
+        .ok()
+        .flatten()
+        .unwrap_or(false)
 }
 
 fn capture(mut reader: impl AsyncRead + Unpin + Send + 'static, log: Log) -> JoinHandle<()> {
@@ -254,13 +264,13 @@ port = int(sys.argv[sys.argv.index('--port') + 1])
 http.server.HTTPServer(('127.0.0.1', port), Handler).serve_forever()
 "#;
     async fn ready(url: &str) -> bool {
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_millis(100))
-            .build()
+        let port = url
+            .trim_start_matches("http://127.0.0.1:")
+            .trim_end_matches('/')
+            .parse::<u16>()
             .unwrap();
         for _ in 0..50 {
-            if responding(&client, url).await {
+            if responding(port).await {
                 return true;
             }
             sleep(Duration::from_millis(50)).await;
@@ -420,9 +430,18 @@ http.server.HTTPServer(('127.0.0.1', port), Handler).serve_forever()
             .ensure_with(site.0.clone(), "hugo", port, Duration::from_secs(10))
             .await
             .unwrap();
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let body = client.get(&url).send().await.unwrap().text().await.unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        stream
+            .write_all(
+                format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut body = String::new();
+        stream.read_to_string(&mut body).await.unwrap();
         assert!(body.contains("Hugo preview is ready"), "{body}");
+        assert!(url.contains(&port.to_string()));
         manager.stop().await;
         assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
     }

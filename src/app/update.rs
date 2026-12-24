@@ -4,11 +4,9 @@ mod config;
 mod dialog;
 mod editor;
 mod file;
+mod hugo;
 mod menu;
 mod others;
-mod preview;
-mod ui;
-mod vault;
-
-mod hugo;
+pub mod publish;
 mod recovery;
+mod ui;

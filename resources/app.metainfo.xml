@@ -18,11 +18,9 @@
     </p>
   </description>
 
-  <url type="vcs-browser">https://github.com/mariinkys/cedilla</url>
+  <url type="vcs-browser">https://github.com/devlinb/cosmic-hugo</url>
   <launchable type="desktop-id">io.github.devlinb.CosmicHugo.desktop</launchable>
-  <icon type="remote" height="256" width="256">
-    https://raw.githubusercontent.com/mariinkys/cedilla/main/resources/icons/hicolor/scalable/apps/icon.svg
-  </icon>
+  <icon type="stock">io.github.devlinb.CosmicHugo</icon>
   <content_rating type="oars-1.1" />
 
   <provides>

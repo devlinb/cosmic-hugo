@@ -30,6 +30,7 @@ impl AppModel {
                 let app_theme = match index {
                     1 => AppTheme::Dark,
                     2 => AppTheme::Light,
+                    3 => AppTheme::Linen,
                     _ => AppTheme::System,
                 };
 
@@ -76,28 +77,6 @@ impl AppModel {
                 }
                 Ok(())
             }),
-            ConfigInput::ScrollbarSync(state) => self.apply_config(|config, handler| {
-                if let Some(h) = handler {
-                    config
-                        .set_scrollbar_sync(h, state)
-                        .map_err(|e| e.to_string())?;
-                } else {
-                    config.scrollbar_sync = state;
-                }
-                Ok(())
-            }),
-            ConfigInput::GotenbergUrlInput(state) => self.apply_config(|config, handler| {
-                if let Some(h) = handler {
-                    config
-                        .set_gotenberg_url(h, state)
-                        .map_err(|e| e.to_string())?;
-                }
-                Ok(())
-            }),
-            ConfigInput::GotenbergUrlSave => {
-                self.gotenberg_client = gotenberg_pdf::Client::new(&self.config.gotenberg_url);
-                Task::none()
-            }
             ConfigInput::UpdateTextSize(new_size) => {
                 let size = new_size as i32;
                 self.apply_config(|config, handler| {
@@ -136,6 +115,23 @@ impl AppModel {
                                 .map_err(|e| e.to_string())?;
                         } else {
                             config.dark_highlighter_theme = theme;
+                        }
+                        Ok(())
+                    })
+                } else {
+                    Task::none()
+                }
+            }
+            ConfigInput::UpdateLinenHighlighterTheme(index) => {
+                if let Some(&theme) = cosmic::iced::highlighter::Theme::ALL.get(index) {
+                    let theme = CedillaHighlighterTheme::from(theme);
+                    self.apply_config(move |config, handler| {
+                        if let Some(h) = handler {
+                            config
+                                .set_linen_highlighter_theme(h, theme)
+                                .map_err(|e| e.to_string())?;
+                        } else {
+                            config.linen_highlighter_theme = theme;
                         }
                         Ok(())
                     })
