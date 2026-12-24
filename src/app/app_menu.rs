@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0
 
 use crate::{app::Message, fl};
+use cosmic::iced::advanced::layout::{self, Layout};
+use cosmic::iced::advanced::overlay;
+use cosmic::iced::advanced::renderer;
+use cosmic::iced::advanced::widget::{Operation, Tree, Widget};
+use cosmic::iced::advanced::{Clipboard, Shell};
+use cosmic::iced::core::{Event, Length, Point, Rectangle, Size, keyboard, mouse};
 use cosmic::widget::menu::{self, ItemHeight, ItemWidth, KeyBind};
-use cosmic::{Apply, Element};
+use cosmic::{Apply, Element, Renderer, Theme};
 use std::collections::HashMap;
 
 /// Represents a Action that executes after clicking on the application Menu
@@ -71,7 +77,7 @@ pub fn menu_bar<'a>(
         menu::Item::Button(fl!("open-file"), None, MenuAction::OpenFile),
         menu::Item::Button(fl!("save-file"), None, MenuAction::SaveFile),
     ];
-    menu::bar(vec![
+    let inner: Element<'a, Message> = menu::bar(vec![
         menu::Tree::with_children(
             menu::root(fl!("file")).apply(Element::from),
             menu::items(key_binds, file_items),
@@ -102,5 +108,209 @@ pub fn menu_bar<'a>(
     .item_height(ItemHeight::Dynamic(40))
     .item_width(ItemWidth::Uniform(270))
     .spacing(4.0)
-    .into()
+    .into();
+
+    Element::new(AltMenuBar { inner })
+}
+
+#[derive(Default)]
+struct AltMenuState {
+    alt_down_alone: bool,
+}
+
+/// Thin wrapper around libcosmic's `MenuBar` that lets a bare `Alt` tap
+/// (or `Alt+F` / `Alt+E` / `Alt+V`) activate the menu bar.
+struct AltMenuBar<'a> {
+    inner: Element<'a, Message>,
+}
+
+impl<'a> AltMenuBar<'a> {
+    fn root_center(layout: Layout<'_>, index: usize) -> Option<Point> {
+        // MenuBar's layout children are the root items (`File`, `Edit`, `View`).
+        let target = layout
+            .children()
+            .nth(index)
+            .or_else(|| layout.children().next())?;
+        Some(target.bounds().center())
+    }
+}
+
+impl<'a> Widget<Message, Theme, Renderer> for AltMenuBar<'a> {
+    fn tag(&self) -> cosmic::iced::advanced::widget::tree::Tag {
+        cosmic::iced::advanced::widget::tree::Tag::of::<AltMenuState>()
+    }
+
+    fn state(&self) -> cosmic::iced::advanced::widget::tree::State {
+        cosmic::iced::advanced::widget::tree::State::new(AltMenuState::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.inner)]
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_mut(&mut self.inner));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.inner.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.inner
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<AltMenuState>();
+        let mut activate_root: Option<usize> = None;
+
+        match event {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                if matches!(key, keyboard::Key::Named(keyboard::key::Named::Alt))
+                    && !modifiers.control()
+                    && !modifiers.logo()
+                    && !modifiers.shift()
+                {
+                    state.alt_down_alone = true;
+                } else {
+                    state.alt_down_alone = false;
+                    if modifiers.alt() && !modifiers.control() && !modifiers.logo() {
+                        if let keyboard::Key::Character(ch) = key {
+                            match ch.to_ascii_lowercase().as_str() {
+                                "f" => activate_root = Some(0),
+                                "e" => activate_root = Some(1),
+                                "v" => activate_root = Some(2),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
+                if matches!(key, keyboard::Key::Named(keyboard::key::Named::Alt))
+                    && state.alt_down_alone
+                {
+                    state.alt_down_alone = false;
+                    activate_root = Some(0);
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+                state.alt_down_alone = false;
+            }
+            _ => {}
+        }
+
+        if let Some(root_index) = activate_root {
+            if let Some(center) = Self::root_center(layout, root_index) {
+                let synthetic = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+                self.inner.as_widget_mut().update(
+                    &mut tree.children[0],
+                    &synthetic,
+                    layout,
+                    mouse::Cursor::Available(center),
+                    renderer,
+                    clipboard,
+                    shell,
+                    viewport,
+                );
+                shell.capture_event();
+                return;
+            }
+        }
+
+        self.inner.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.inner.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.inner.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation<()>,
+    ) {
+        self.inner
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: cosmic::iced::Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.inner.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
 }

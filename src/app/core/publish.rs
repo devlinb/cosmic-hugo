@@ -4,6 +4,7 @@
 //! and Git status/argument helpers.
 
 use std::{
+    collections::HashSet,
     ffi::OsString,
     fs,
     io::Write,
@@ -12,6 +13,11 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+
+use crate::app::core::{
+    commands::{self, CommandRequest},
+    utils::files::canonical,
+};
 
 pub const PUBLISH_CONFIG_FILE: &str = ".cosmic-hugo.toml";
 
@@ -449,6 +455,97 @@ pub fn default_commit_message(current_post_title: Option<&str>) -> String {
     }
 }
 
+/// Git-derived unpublished state for the open Hugo project.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct UnpublishedState {
+    /// Canonical paths of files with uncommitted or unpushed Git changes.
+    pub files: HashSet<PathBuf>,
+    /// True if there is any uncommitted change (excluding `public/` unless configured)
+    /// or any unpushed commit ahead of upstream.
+    pub has_any: bool,
+}
+
+/// Inspect uncommitted and unpushed Git changes off the UI thread.
+/// Non-Git projects return an empty [`UnpublishedState`] without errors.
+pub async fn detect_unpublished(
+    project_root: PathBuf,
+    generation: u64,
+    include_public: bool,
+) -> (PathBuf, u64, UnpublishedState) {
+    if !project_root.join(".git").exists() {
+        return (project_root, generation, UnpublishedState::default());
+    }
+
+    let mut state = UnpublishedState::default();
+
+    let status_res = commands::run(CommandRequest {
+        project_root: project_root.clone(),
+        generation,
+        operation_id: 0,
+        program: "git".into(),
+        args: vec![
+            "status".into(),
+            "--porcelain=v1".into(),
+            "-z".into(),
+            "--untracked-files=all".into(),
+        ],
+    })
+    .await;
+
+    if status_res.success {
+        for entry in parse_git_status_porcelain_z(&status_res.stdout, include_public) {
+            if entry.selected {
+                state.has_any = true;
+            }
+            let is_public = entry.path == "public" || entry.path.starts_with("public/");
+            if include_public || !is_public {
+                state
+                    .files
+                    .insert(canonical(&project_root.join(&entry.path)));
+            }
+        }
+    }
+
+    let unpushed_res = commands::run(CommandRequest {
+        project_root: project_root.clone(),
+        generation,
+        operation_id: 0,
+        program: "git".into(),
+        args: vec![
+            "diff".into(),
+            "--name-only".into(),
+            "-z".into(),
+            "@{u}..HEAD".into(),
+        ],
+    })
+    .await;
+
+    if unpushed_res.success {
+        for rel in unpushed_res.stdout.split('\0').filter(|s| !s.is_empty()) {
+            state.has_any = true;
+            state.files.insert(canonical(&project_root.join(rel)));
+        }
+    }
+
+    (project_root, generation, state)
+}
+
+/// Returns true if `post_path` (or any asset in its leaf bundle directory) is in `unpublished`.
+pub fn post_has_unpublished_changes(post_path: &Path, unpublished: &HashSet<PathBuf>) -> bool {
+    if unpublished.is_empty() {
+        return false;
+    }
+    if unpublished.contains(post_path) {
+        return true;
+    }
+    if post_path.file_name().and_then(|n| n.to_str()) == Some("index.md") {
+        if let Some(bundle_dir) = post_path.parent() {
+            return unpublished.iter().any(|path| path.starts_with(bundle_dir));
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,5 +645,25 @@ mod tests {
 
         let with_public = parse_git_status_porcelain_z(raw, true);
         assert!(with_public[1].selected);
+    }
+
+    #[test]
+    fn matches_unpublished_post_and_leaf_bundle_assets() {
+        let mut set = HashSet::new();
+        set.insert(PathBuf::from("/site/content/posts/standalone.md"));
+        set.insert(PathBuf::from("/site/content/posts/bundle/photo.png"));
+
+        assert!(post_has_unpublished_changes(
+            Path::new("/site/content/posts/standalone.md"),
+            &set
+        ));
+        assert!(post_has_unpublished_changes(
+            Path::new("/site/content/posts/bundle/index.md"),
+            &set
+        ));
+        assert!(!post_has_unpublished_changes(
+            Path::new("/site/content/posts/other.md"),
+            &set
+        ));
     }
 }

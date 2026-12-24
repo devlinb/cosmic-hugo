@@ -5,7 +5,9 @@ use crate::app::context_page::ContextPage;
 use crate::app::core::commands::CommandResult;
 use crate::app::core::editor::EditorState;
 use crate::app::core::hugo::{Post, PostFilter};
-use crate::app::core::publish::{PUBLISH_CONFIG_FILE, PublishConfig, PublishMode};
+use crate::app::core::publish::{
+    PUBLISH_CONFIG_FILE, PublishConfig, PublishMode, UnpublishedState,
+};
 use crate::app::core::utils::clipboard::{ClipboardContent, PasteMode};
 use crate::app::core::utils::search::SearchAction;
 use crate::app::core::utils::{self, CedillaToast};
@@ -102,6 +104,7 @@ pub struct AppModel {
     publish_command_args_input: String,
     publish_base_url: Option<String>,
     publish_dirty: bool,
+    unpublished: UnpublishedState,
 }
 
 /// Represents the Application State
@@ -216,6 +219,7 @@ pub enum Message {
     PublishGitStatusLoaded(CommandResult, PublishConfig, String, bool),
     PublishExecute(PublishConfirmState),
     PublishFinished(PublishOutcome),
+    UnpublishedStatusLoaded(PathBuf, u64, UnpublishedState),
     HugoFinished(CommandResult),
     OpenPreview,
     PreviewReady(u64, Result<String, String>),
@@ -339,6 +343,7 @@ impl cosmic::Application for AppModel {
             publish_command_args_input: String::new(),
             publish_base_url: None,
             publish_dirty: false,
+            unpublished: UnpublishedState::default(),
         };
 
         // restore last navbar app state
@@ -372,8 +377,14 @@ impl cosmic::Application for AppModel {
     /// Elements to pack at the end of the header bar.
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
         if self.hugo_root.is_some() {
+            let editor_dirty = matches!(&self.state, State::Ready { editor } if editor.is_dirty);
+            let publish_label = if self.unpublished.has_any || editor_dirty {
+                "Publish •"
+            } else {
+                "Publish"
+            };
             return vec![
-                button::suggested("Publish")
+                button::suggested(publish_label)
                     .on_press_maybe((!self.hugo_busy).then_some(Message::PublishSite))
                     .into(),
                 button::standard("Build")
@@ -447,12 +458,18 @@ impl cosmic::Application for AppModel {
     fn view(&self) -> Element<'_, Self::Message> {
         let content: Element<_> = match &self.state {
             State::Loading => center(text(fl!("loading"))).into(),
-            State::Ready { editor } => cedilla_main_view(
-                &self.config,
-                editor,
-                self.hugo_root.as_deref(),
-                self.cedilla_font,
-            ),
+            State::Ready { editor } => {
+                let is_unpublished = editor.path.as_deref().is_some_and(|path| {
+                    core::publish::post_has_unpublished_changes(path, &self.unpublished.files)
+                });
+                cedilla_main_view(
+                    &self.config,
+                    editor,
+                    self.hugo_root.as_deref(),
+                    is_unpublished,
+                    self.cedilla_font,
+                )
+            }
         };
 
         toaster(&self.toasts, container(content).center(Length::Fill))
@@ -549,6 +566,10 @@ impl cosmic::Application for AppModel {
         {
             return Task::none();
         }
+        let (prev_dirty, prev_path) = match &self.state {
+            State::Ready { editor } => (editor.is_dirty, editor.path.clone()),
+            _ => (false, None),
+        };
         let task = match message {
             // UI
             Message::CloseToast(id) => self.handle_close_toast(id),
@@ -658,6 +679,9 @@ impl cosmic::Application for AppModel {
             }
             Message::PublishExecute(state) => self.execute_publish(state),
             Message::PublishFinished(outcome) => self.publish_finished(outcome),
+            Message::UnpublishedStatusLoaded(root, generation, state) => {
+                self.unpublished_status_loaded(root, generation, state)
+            }
             Message::HugoFinished(result) => self.hugo_finished(result),
             Message::OpenPreview => self.open_browser_preview(),
             Message::PreviewReady(generation, result) => self.preview_ready(generation, result),
@@ -676,17 +700,44 @@ impl cosmic::Application for AppModel {
                 self.sync_recovery()
             }
         };
-        if let State::Ready { editor, .. } = &mut self.state {
+        let title_changed = if let State::Ready { editor, .. } = &mut self.state {
             editor.is_dirty = editor.needs_confirmation();
+            editor.is_dirty != prev_dirty || editor.path != prev_path
+        } else {
+            false
+        };
+        if title_changed {
+            Task::batch([task, self.update_title()])
+        } else {
+            task
         }
-        task
     }
 }
 
 impl AppModel {
     /// Updates the header and window titles.
     pub fn update_title(&mut self) -> Task<cosmic::Action<Message>> {
-        let window_title = String::from("COSMIC Hugo");
+        let window_title = match &self.state {
+            State::Ready { editor } => {
+                let doc_name = editor.path.as_deref().and_then(|path| {
+                    self.hugo_posts
+                        .iter()
+                        .find(|p| p.path == path)
+                        .map(|p| p.title.clone())
+                        .or_else(|| {
+                            path.file_name()
+                                .map(|name| name.to_string_lossy().into_owned())
+                        })
+                });
+                match (doc_name, editor.is_dirty) {
+                    (Some(name), true) => format!("• {name} — COSMIC Hugo"),
+                    (Some(name), false) => format!("{name} — COSMIC Hugo"),
+                    (None, true) => String::from("• Untitled — COSMIC Hugo"),
+                    (None, false) => String::from("COSMIC Hugo"),
+                }
+            }
+            State::Loading => String::from("COSMIC Hugo"),
+        };
 
         if let Some(id) = self.core.main_window_id() {
             self.set_window_title(window_title, id)
@@ -1049,6 +1100,7 @@ fn cedilla_main_view<'a>(
     app_config: &'a CedillaConfig,
     editor: &'a EditorState,
     hugo_root: Option<&'a Path>,
+    is_unpublished: bool,
     font: Font,
 ) -> Element<'a, Message> {
     let spacing = theme::active().cosmic().spacing;
@@ -1141,11 +1193,14 @@ fn cedilla_main_view<'a>(
             None => text(fl!("new-file")).size(12),
         };
 
-        let dirty_indicator = if editor.is_dirty {
-            text("•").size(12)
-        } else {
-            text("").size(12)
-        };
+        let mut status_badges: Vec<&str> = Vec::new();
+        if editor.is_dirty {
+            status_badges.push("• Unsaved");
+        }
+        if is_unpublished {
+            status_badges.push("• Unpublished");
+        }
+        let dirty_indicator = text(status_badges.join("  ")).size(12);
 
         let position = {
             let cursor = editor.content.cursor();

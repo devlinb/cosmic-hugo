@@ -9,7 +9,8 @@ use crate::app::{
     core::{
         commands::{self, CommandRequest, CommandResult},
         publish::{
-            self, GitStatusEntry, PUBLISH_CONFIG_FILE, PublishConfig, PublishDetection, PublishMode,
+            self, GitStatusEntry, PUBLISH_CONFIG_FILE, PublishConfig, PublishDetection,
+            PublishMode, UnpublishedState,
         },
         utils::{self, CedillaToast},
     },
@@ -392,6 +393,33 @@ impl AppModel {
         )
     }
 
+    pub fn refresh_unpublished_status(&self) -> Task<cosmic::Action<Message>> {
+        let Some(root) = self.hugo_root.clone() else {
+            return Task::none();
+        };
+        let generation = self.hugo_generation;
+        let include_public = self.publish_config.git_push_built_files;
+        Task::perform(
+            publish::detect_unpublished(root, generation, include_public),
+            |(root, generation, state)| {
+                cosmic::action::app(Message::UnpublishedStatusLoaded(root, generation, state))
+            },
+        )
+    }
+
+    pub fn unpublished_status_loaded(
+        &mut self,
+        root: PathBuf,
+        generation: u64,
+        state: UnpublishedState,
+    ) -> Task<cosmic::Action<Message>> {
+        if self.hugo_root.as_ref() != Some(&root) || self.hugo_generation != generation {
+            return Task::none();
+        }
+        self.unpublished = state;
+        Task::none()
+    }
+
     pub fn publish_finished(&mut self, outcome: PublishOutcome) -> Task<cosmic::Action<Message>> {
         if self.hugo_root.as_ref() != Some(&outcome.project_root)
             || self.hugo_generation != outcome.generation
@@ -401,7 +429,7 @@ impl AppModel {
         }
         self.hugo_busy = false;
         self.hugo_output = outcome.output;
-        if outcome.success {
+        let toast = if outcome.success {
             let msg = match &self.publish_base_url {
                 Some(url) => format!("Published successfully! Live site: {url}"),
                 None => "Published successfully!".into(),
@@ -413,7 +441,8 @@ impl AppModel {
             ))
         } else {
             self.handle_add_toast(CedillaToast::new("Publish failed. See output panel."))
-        }
+        };
+        Task::batch([toast, self.refresh_unpublished_status()])
     }
 }
 

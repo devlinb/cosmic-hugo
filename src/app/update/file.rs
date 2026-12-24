@@ -261,6 +261,8 @@ impl AppModel {
                 let toast = self.handle_add_toast(CedillaToast::new("File saved"));
                 if self.hugo_root.is_some() && !self.hugo_busy {
                     Task::batch([toast, self.refresh_hugo_posts()])
+                } else if self.hugo_root.is_some() {
+                    Task::batch([toast, self.refresh_unpublished_status()])
                 } else {
                     toast
                 }

@@ -3,6 +3,7 @@
 use crate::app::core::{
     commands::{self, CommandRequest, CommandResult},
     hugo::{self, PostFilter},
+    publish,
     utils::{self, CedillaToast},
 };
 use crate::app::{AppModel, DiscardChangesAction, Message, State, dialogs};
@@ -92,6 +93,7 @@ impl AppModel {
         self.hugo_posts.clear();
         self.hugo_query.clear();
         self.hugo_pending_create = None;
+        self.unpublished = publish::UnpublishedState::default();
         self.load_project_publish_config(&root);
         self.config.hugo_project = Some(root.clone());
         if let Some(handler) = &self.config_handler {
@@ -115,7 +117,12 @@ impl AppModel {
             },
             |()| cosmic::action::app(Message::PreviewStopped),
         );
-        Task::batch([clear, self.refresh_hugo_posts(), stop_old_preview])
+        Task::batch([
+            clear,
+            self.refresh_hugo_posts(),
+            self.refresh_unpublished_status(),
+            stop_old_preview,
+        ])
     }
 
     fn hugo_command(&mut self, args: Vec<String>, list: bool) -> Task<cosmic::Action<Message>> {
@@ -147,7 +154,10 @@ impl AppModel {
     }
 
     pub fn refresh_hugo_posts(&mut self) -> Task<cosmic::Action<Message>> {
-        self.hugo_command(vec!["list".into(), "all".into()], true)
+        Task::batch([
+            self.hugo_command(vec!["list".into(), "all".into()], true),
+            self.refresh_unpublished_status(),
+        ])
     }
 
     fn current_hugo_result(&self, result: &CommandResult) -> bool {
@@ -272,23 +282,39 @@ impl AppModel {
 
     pub fn hugo_navigation(&self) -> Element<'_, Message> {
         let posts = hugo::filtered_posts(&self.hugo_posts, &self.hugo_query, self.hugo_filter);
-        let selected_path = match &self.state {
-            State::Ready { editor, .. } => editor.path.as_deref(),
-            _ => None,
+        let (selected_path, editor_is_dirty) = match &self.state {
+            State::Ready { editor, .. } => (editor.path.as_deref(), editor.is_dirty),
+            _ => (None, false),
         };
         let mut items = widget::list::list_column().list_item_padding([8, 12]);
         let no_matches = posts.is_empty();
         for post in posts {
             let selected = selected_path == Some(post.path.as_path());
+            let unsaved = selected && editor_is_dirty;
+            let unpublished =
+                publish::post_has_unpublished_changes(&post.path, &self.unpublished.files);
             let short_date = format_post_date(&post.date);
-            let metadata = match (short_date.is_empty(), post.draft) {
-                (true, true) => "Draft".to_string(),
-                (true, false) => String::new(),
-                (false, true) => format!("{short_date} · Draft"),
-                (false, false) => short_date,
+            let mut meta_parts: Vec<&str> = Vec::new();
+            if !short_date.is_empty() {
+                meta_parts.push(&short_date);
+            }
+            if post.draft {
+                meta_parts.push("Draft");
+            }
+            if unsaved {
+                meta_parts.push("Unsaved");
+            }
+            if unpublished {
+                meta_parts.push("Unpublished");
+            }
+            let metadata = meta_parts.join(" · ");
+            let title_text = if unsaved {
+                format!("• {}", post.title)
+            } else {
+                post.title
             };
             let mut row_items: Vec<Element<Message>> = vec![
-                widget::text::body(post.title)
+                widget::text::body(title_text)
                     .wrapping(cosmic::iced::core::text::Wrapping::WordOrGlyph)
                     .width(Length::Fill)
                     .into(),
