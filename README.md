@@ -39,7 +39,8 @@ Publish settings live in `.cosmic-hugo.toml` at your blog's root. Commit it to s
 
 ## License & Attribution
 
-COSMIC Hugo is a modified derivative of [Cedilla](https://github.com/mariinkys/cedilla) (modifications started 2026-11-07; see [docs/UPSTREAM.md](docs/UPSTREAM.md)).
+COSMIC Hugo is a modified derivative of [Cedilla](https://github.com/mariinkys/cedilla)
+(based on commit `04568309`, modifications started 2026-11-07).
 
 - Original Cedilla code: Copyright 2026 © Alex Marín
 - COSMIC Hugo modifications: Copyright 2026 © Devlin & contributors

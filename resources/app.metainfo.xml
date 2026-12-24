@@ -8,13 +8,10 @@
 
   <description>
     <p>
-      COSMIC Hugo is an early-stage native editor for Markdown content in existing Hugo
-      projects. It is derived from Cedilla and uses its source editor. It creates posts
-      and builds through the installed Hugo CLI. Git and the Hugo development server
-      run in an external terminal, with preview in a regular browser.
-    </p>
-    <p>
-      This application has not yet been verified in a live COSMIC desktop session.
+      COSMIC Hugo is a native COSMIC desktop Markdown editor for existing Hugo blogs.
+      Open a Hugo project in place, search and filter posts, create posts via Hugo,
+      preview saved changes in your browser, and publish with Git, hugo deploy, or a
+      custom script.
     </p>
   </description>
 
