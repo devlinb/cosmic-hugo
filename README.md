@@ -2,6 +2,8 @@
 
 A native COSMIC desktop Markdown editor for Hugo blogs.
 
+![COSMIC Hugo screenshot](resources/screenshots/cosmic-hugo.png)
+
 Opens an existing Hugo site folder in place without moving or importing your files. Browse, search, and filter posts, create posts through `hugo new content`, preview saved changes in your browser via `hugo server`, and publish via Git, `hugo deploy`, or a custom script.
 
 ## Features
