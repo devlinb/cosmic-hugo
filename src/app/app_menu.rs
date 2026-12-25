@@ -30,6 +30,14 @@ pub enum MenuAction {
     Undo,
     /// Redo
     Redo,
+    /// Cut selected text
+    Cut,
+    /// Copy selected text
+    Copy,
+    /// Paste from clipboard (smart paste: image or text)
+    Paste,
+    /// Select all text in the editor
+    SelectAll,
     /// Paste image from clipboard
     PasteImage,
     /// Search
@@ -51,6 +59,10 @@ impl menu::action::MenuAction for MenuAction {
             MenuAction::SaveFile => Message::MenuAction(MenuAction::SaveFile),
             MenuAction::Undo => Message::MenuAction(MenuAction::Undo),
             MenuAction::Redo => Message::MenuAction(MenuAction::Redo),
+            MenuAction::Cut => Message::MenuAction(MenuAction::Cut),
+            MenuAction::Copy => Message::MenuAction(MenuAction::Copy),
+            MenuAction::Paste => Message::MenuAction(MenuAction::Paste),
+            MenuAction::SelectAll => Message::MenuAction(MenuAction::SelectAll),
             MenuAction::PasteImage => Message::MenuAction(MenuAction::PasteImage),
             MenuAction::Search => Message::MenuAction(MenuAction::Search),
             MenuAction::CloseCurrentDialog => Message::MenuAction(MenuAction::CloseCurrentDialog),
@@ -111,6 +123,53 @@ pub fn menu_bar<'a>(
     .into();
 
     Element::new(AltMenuBar { inner })
+}
+
+pub fn editor_context_menu(has_selection: bool) -> Vec<menu::Tree<Message>> {
+    use cosmic::iced::keyboard::Key;
+    use cosmic::widget::menu::key_bind::Modifier;
+
+    let mut key_binds = HashMap::new();
+    let mut bind = |modifiers: Vec<Modifier>, ch: &str, action: MenuAction| {
+        key_binds.insert(
+            KeyBind {
+                modifiers,
+                key: Key::Character(ch.into()),
+            },
+            action,
+        );
+    };
+    bind(vec![Modifier::Ctrl], "z", MenuAction::Undo);
+    bind(vec![Modifier::Ctrl, Modifier::Shift], "z", MenuAction::Redo);
+    bind(vec![Modifier::Ctrl], "x", MenuAction::Cut);
+    bind(vec![Modifier::Ctrl], "c", MenuAction::Copy);
+    bind(vec![Modifier::Ctrl], "v", MenuAction::Paste);
+    bind(vec![Modifier::Ctrl], "a", MenuAction::SelectAll);
+
+    let cut_item = if has_selection {
+        menu::Item::Button(fl!("cut"), None, MenuAction::Cut)
+    } else {
+        menu::Item::ButtonDisabled(fl!("cut"), None, MenuAction::Cut)
+    };
+    let copy_item = if has_selection {
+        menu::Item::Button(fl!("copy"), None, MenuAction::Copy)
+    } else {
+        menu::Item::ButtonDisabled(fl!("copy"), None, MenuAction::Copy)
+    };
+
+    menu::items(
+        &key_binds,
+        vec![
+            menu::Item::Button(fl!("undo"), None, MenuAction::Undo),
+            menu::Item::Button(fl!("redo"), None, MenuAction::Redo),
+            menu::Item::Divider,
+            cut_item,
+            copy_item,
+            menu::Item::Button(fl!("paste"), None, MenuAction::Paste),
+            menu::Item::Divider,
+            menu::Item::Button(fl!("select-all"), None, MenuAction::SelectAll),
+        ],
+    )
 }
 
 #[derive(Default)]

@@ -508,3 +508,32 @@ fn preview_failure_clears_busy_state_and_exposes_error() {
     assert_eq!(app.browser_request, None);
     assert_eq!(app.hugo_output, "Hugo template error");
 }
+
+#[test]
+fn escape_closes_search_box_and_keeps_cursor_at_match() {
+    use crate::app::core::utils::search::SearchAction;
+    use cosmic::iced::core::keyboard::{Key, Modifiers, key::Named};
+
+    let dir = TestDir::new();
+    let mut app = app_with_vault(&dir.vault());
+    set_editor_text(&mut app, "first line\nhello world here\nthird line");
+
+    drop(app.update(Message::Search(SearchAction::ToggleSearch)));
+    assert!(editor(&app).search.show_search_box);
+
+    drop(app.update(Message::Search(SearchAction::UpdateSearchValue(
+        "world".into(),
+    ))));
+    assert_eq!(editor(&app).search.matches.len(), 1);
+    let cursor_before_escape = editor(&app).content.cursor();
+    assert_eq!(cursor_before_escape.position.line, 1);
+    assert_eq!(cursor_before_escape.position.column, 11);
+    assert_eq!(
+        cursor_before_escape.selection.map(|p| (p.line, p.column)),
+        Some((1, 6))
+    );
+
+    drop(app.update(Message::Key(Modifiers::empty(), Key::Named(Named::Escape))));
+    assert!(!editor(&app).search.show_search_box);
+    assert_eq!(editor(&app).content.cursor(), cursor_before_escape);
+}

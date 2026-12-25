@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-hugo"
-version = "0.1.14"
+version = "0.1.15"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0"

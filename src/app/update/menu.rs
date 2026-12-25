@@ -39,10 +39,31 @@ impl AppModel {
             MenuAction::SaveFile => self.handle_save_file(),
             MenuAction::Undo => self.handle_undo(),
             MenuAction::Redo => self.handle_redo(),
+            MenuAction::Cut => self
+                .handle_cut()
+                .chain(widgets::text_editor::focus(crate::app::text_editor_id())),
+            MenuAction::Copy => self
+                .handle_copy()
+                .chain(widgets::text_editor::focus(crate::app::text_editor_id())),
+            MenuAction::Paste => self
+                .handle_smart_paste()
+                .chain(widgets::text_editor::focus(crate::app::text_editor_id())),
+            MenuAction::SelectAll => self
+                .handle_select_all()
+                .chain(widgets::text_editor::focus(crate::app::text_editor_id())),
             MenuAction::PasteImage => self.handle_paste_image(),
             MenuAction::Search => self.handle_search(utils::search::SearchAction::ToggleSearch),
             MenuAction::CloseCurrentDialog => {
-                self.handle_dialog_action(dialogs::DialogAction::DialogCancel)
+                if !self.dialog_pages.is_empty() {
+                    self.handle_dialog_action(dialogs::DialogAction::DialogCancel)
+                } else if matches!(
+                    &self.state,
+                    State::Ready { editor } if editor.search.show_search_box
+                ) {
+                    self.handle_search(utils::search::SearchAction::ToggleSearch)
+                } else {
+                    Task::none()
+                }
             }
         }
     }

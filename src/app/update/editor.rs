@@ -222,6 +222,42 @@ impl AppModel {
         ensure_cursor_visible()
     }
 
+    pub fn handle_copy(&mut self) -> Task<cosmic::Action<Message>> {
+        let State::Ready { editor, .. } = &self.state else {
+            return Task::none();
+        };
+
+        let Some(selection) = editor.content.selection() else {
+            return Task::none();
+        };
+        if selection.is_empty() {
+            return Task::none();
+        }
+
+        cosmic::iced::clipboard::write(selection)
+    }
+
+    pub fn handle_cut(&mut self) -> Task<cosmic::Action<Message>> {
+        let State::Ready { editor, .. } = &self.state else {
+            return Task::none();
+        };
+
+        let Some(selection) = editor.content.selection() else {
+            return Task::none();
+        };
+        if selection.is_empty() {
+            return Task::none();
+        }
+
+        let write_task = cosmic::iced::clipboard::write(selection);
+        let edit_task = self.handle_edit(text_editor::Action::Edit(text_editor::Edit::Delete));
+        Task::batch([write_task, edit_task])
+    }
+
+    pub fn handle_select_all(&mut self) -> Task<cosmic::Action<Message>> {
+        self.handle_edit(text_editor::Action::SelectAll)
+    }
+
     pub fn handle_search(&mut self, action: SearchAction) -> Task<cosmic::Action<Message>> {
         let State::Ready { editor, .. } = &mut self.state else {
             return Task::none();

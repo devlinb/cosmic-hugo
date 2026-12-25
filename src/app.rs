@@ -1122,6 +1122,11 @@ fn cedilla_main_view<'a>(
             }
         };
 
+        let cursor = editor.content.cursor();
+        let has_selection = cursor
+            .selection
+            .is_some_and(|selection| selection != cursor.position);
+
         let editor = container(
             TextEditor::new(&editor.content)
                 .id(text_editor_id())
@@ -1154,11 +1159,14 @@ fn cedilla_main_view<'a>(
 
         // Keep vertical breathing room outside the scrollable so cursor_y()
         // remains relative to the editor content origin.
-        container(scroll)
-            .padding([24, 0])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        widget::context_menu(
+            container(scroll)
+                .padding([24, 0])
+                .width(Length::Fill)
+                .height(Length::Fill),
+            Some(app_menu::editor_context_menu(has_selection)),
+        )
+        .into()
     }))
     .width(Length::Fill)
     .height(Length::Fill)
@@ -1465,7 +1473,7 @@ fn editor_scrollable_id() -> widget::Id {
 }
 
 /// Returns the text editor id
-fn text_editor_id() -> widgets::text_editor::Id {
+pub(crate) fn text_editor_id() -> widgets::text_editor::Id {
     widgets::text_editor::Id::from(widget::Id::new("text_editor"))
 }
 
